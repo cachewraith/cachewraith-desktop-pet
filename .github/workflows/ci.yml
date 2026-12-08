@@ -181,9 +181,15 @@ jobs:
           if ldd /usr/bin/cachewraith | grep 'not found'; then
             echo "missing shared libraries"; exit 1
           fi
-          # Loaded at runtime with dlopen, so ldd cannot see it.
-          ls /usr/lib*/libayatana-appindicator3.so* /usr/lib/*/libayatana-appindicator3.so* 2>/dev/null | grep -q . \
-            || { echo "tray library (libayatana-appindicator3) missing"; exit 1; }
+          # Loaded at runtime with dlopen, so ldd cannot see it. nullglob:
+          # a pattern that matches nothing on this distro (lib vs lib64 vs
+          # multiarch) must not fail the step under pipefail.
+          shopt -s nullglob
+          libs=(/usr/lib*/libayatana-appindicator3.so* /usr/lib/*/libayatana-appindicator3.so*)
+          if [ ${#libs[@]} -eq 0 ]; then
+            echo "tray library (libayatana-appindicator3) missing"; exit 1
+          fi
+          echo "tray library: ${libs[0]}"
           /usr/bin/cachewraith --version
           /usr/bin/cachewraith --help
       - name: Desktop entry is valid
