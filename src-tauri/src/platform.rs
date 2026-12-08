@@ -113,7 +113,8 @@ pub fn detect_display(env: impl Fn(&str) -> Option<String>) -> DisplayServer {
     }
 }
 
-/// The GDK backend to force before GTK starts, if any.
+/// The GDK backend to force before GTK starts, if any (GTK is Linux-only).
+#[cfg(target_os = "linux")]
 ///
 /// Compositors such as Hyprland export `GDK_BACKEND=wayland,x11` for every
 /// app; that is a session-wide preference list, not a choice made for this

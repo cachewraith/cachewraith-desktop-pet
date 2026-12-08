@@ -26,6 +26,7 @@ pub fn start<R: Runtime>(window: WebviewWindow<R>) -> Result<(), String> {
 }
 
 /// Where the window goes when the pointer moved from `start` to `now`.
+#[cfg(any(target_os = "linux", test))]
 pub fn target_position(window_start: (i32, i32), start: (i32, i32), now: (i32, i32)) -> (i32, i32) {
     (
         window_start.0 + (now.0 - start.0),
