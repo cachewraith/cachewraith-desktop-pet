@@ -75,17 +75,15 @@ All platforms: **Node.js ≥ 20** and **Rust stable** (<https://rustup.rs>).
 ```bash
 # Arch / Omarchy
 sudo pacman -S --needed base-devel webkit2gtk-4.1 libayatana-appindicator librsvg dbus \
-  gst-plugins-base gst-plugins-good nodejs npm rustup
+  alsa-lib nodejs npm rustup
 
 # Ubuntu / Debian
 sudo apt install build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-  librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev \
-  gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+  librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev libasound2-dev
 
 # Fedora
 sudo dnf install webkit2gtk4.1-devel libayatana-appindicator-gtk3-devel librsvg2-devel \
-  openssl-devel dbus-devel gstreamer1-plugins-base gstreamer1-plugins-good \
-  @development-tools
+  openssl-devel dbus-devel alsa-lib-devel @development-tools
 ```
 
 ## Setup
@@ -361,8 +359,9 @@ X11/XWayland apps only; native Wayland windows don't expose key state to other a
   the registration status.
 - **Blank window** — Windows: make sure the WebView2 Runtime is installed. Linux (often
   NVIDIA): start with `WEBKIT_DISABLE_DMABUF_RENDERER=1 cachewraith`.
-- **No sound on Linux** — install the GStreamer base and good plugins
-  (`gst-plugins-good` / `gstreamer1.0-plugins-good` / `gstreamer1-plugins-good`).
+- **No sound on Linux** — sound is played natively through ALSA, which PipeWire / PulseAudio
+  serve on desktop distros; make sure `pipewire-alsa` (or `pulseaudio-alsa`) is installed.
+  Settings → General says when no audio output could be opened.
 - **"Could not … the system keyring" on Linux** — start a Secret Service provider such as
   GNOME Keyring, KWallet or KeePassXC.
 - **Pet has a border or tiles on Hyprland** — the automatic rule needs `hyprctl` and a Lua

@@ -495,7 +495,8 @@ export default function App() {
         aria-label={`${petName} the desktop ghost, currently ${petState}`}
         title={`${petName} — drag to move, double-click to chat, right-click for options`}
       >
-        <SpeechBubble text={bubble} />
+        {/* The bubble and the action bar never show at the same time. */}
+        <SpeechBubble text={menuOpen ? null : bubble} />
         <PetCanvas
           petId={activePetId}
           petState={petState}

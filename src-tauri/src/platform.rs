@@ -39,53 +39,18 @@ pub struct PlatformInfo {
     pub keystore: &'static str,
     /// Desktop environment / compositor as reported by XDG_CURRENT_DESKTOP.
     pub desktop: Option<String>,
-    /// False on Linux when GStreamer's audio output is missing. WebKitGTK
-    /// plays all sound through GStreamer and can abort the page instead of
-    /// failing quietly, so the frontend stays silent in that case.
+    /// False when no audio output device can be opened.
     pub sound_available: bool,
+    /// True on Linux: sounds are played by Rust, not the webview.
+    pub native_sound: bool,
 }
 
-/// GStreamer plugin providing `autoaudiosink` (gst-plugins-good).
-#[cfg(target_os = "linux")]
-const AUDIO_SINK_PLUGIN: &str = "libgstautodetect.so";
-
-/// Directories GStreamer searches: env overrides (also set by AppImages),
-/// then the distro locations (Arch, Fedora, Debian/Ubuntu multiarch).
-#[cfg(target_os = "linux")]
-fn gstreamer_plugin_dirs(env: impl Fn(&str) -> Option<String>) -> Vec<std::path::PathBuf> {
-    let mut dirs: Vec<std::path::PathBuf> = [
-        "GST_PLUGIN_PATH_1_0",
-        "GST_PLUGIN_PATH",
-        "GST_PLUGIN_SYSTEM_PATH_1_0",
-        "GST_PLUGIN_SYSTEM_PATH",
-    ]
-    .iter()
-    .filter_map(|name| env(name))
-    .flat_map(|value| {
-        value
-            .split(':')
-            .filter(|p| !p.is_empty())
-            .map(std::path::PathBuf::from)
-            .collect::<Vec<_>>()
-    })
-    .collect();
-    for dir in [
-        "/usr/lib/gstreamer-1.0",
-        "/usr/lib64/gstreamer-1.0",
-        "/usr/lib/x86_64-linux-gnu/gstreamer-1.0",
-        "/usr/lib/aarch64-linux-gnu/gstreamer-1.0",
-    ] {
-        dirs.push(dir.into());
-    }
-    dirs
-}
-
+/// Linux plays sound natively (see `sound.rs`), so this is true whenever
+/// an audio output device can be opened. Elsewhere the webview plays it.
 pub fn sound_available() -> bool {
     #[cfg(target_os = "linux")]
     {
-        gstreamer_plugin_dirs(|name| std::env::var(name).ok())
-            .iter()
-            .any(|dir| dir.join(AUDIO_SINK_PLUGIN).is_file())
+        crate::sound::available()
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -145,6 +110,7 @@ pub fn platform_info() -> PlatformInfo {
             .ok()
             .filter(|v| !v.is_empty()),
         sound_available: sound_available(),
+        native_sound: cfg!(target_os = "linux"),
     }
 }
 
@@ -202,15 +168,6 @@ mod tests {
             ("CACHEWRAITH_WAYLAND", "1"),
         ]);
         assert_eq!(preferred_gdk_backend(&e), None);
-    }
-
-    #[test]
-    fn gstreamer_env_paths_come_first() {
-        let e = env(&[("GST_PLUGIN_SYSTEM_PATH_1_0", "/tmp/app/gst:/opt/gst")]);
-        let dirs = gstreamer_plugin_dirs(&e);
-        assert_eq!(dirs[0], std::path::PathBuf::from("/tmp/app/gst"));
-        assert_eq!(dirs[1], std::path::PathBuf::from("/opt/gst"));
-        assert!(dirs.contains(&"/usr/lib/x86_64-linux-gnu/gstreamer-1.0".into()));
     }
 
     #[test]

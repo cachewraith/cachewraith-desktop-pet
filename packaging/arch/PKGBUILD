@@ -7,7 +7,7 @@
 
 pkgname=cachewraith-git
 _pkgname=cachewraith
-pkgver=0.5.0.r0.g0000000
+pkgver=0.5.1.r0.g0000000
 pkgrel=1
 pkgdesc='A friendly animated pixel-art desktop ghost pet'
 arch=('x86_64' 'aarch64')
@@ -18,8 +18,7 @@ depends=(
   'gtk3'
   'libayatana-appindicator' # tray icon
   'dbus'                    # keyring (Secret Service) and single-instance
-  'gst-plugins-base'        # sound effects
-  'gst-plugins-good'
+  'alsa-lib'                # sound effects (played natively, via PipeWire/Pulse)
   'hicolor-icon-theme'
 )
 makedepends=('git' 'cargo' 'nodejs' 'npm')

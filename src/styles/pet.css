@@ -197,91 +197,82 @@
   }
 }
 
-/* ---------- right-click command window ---------- */
+/* ---------- right-click action bar ----------
+   A single row of icon keys across the empty space above the pet's head.
+   It sits inside the canvas area on purpose: on Linux (WebKitGTK +
+   XWayland) the 40px strip above the canvas is never presented, which is
+   what hid the old menu's title and stacked things on the pet. */
 .pet-menu {
   position: absolute;
-  bottom: 44px;
+  top: 44px;
   left: 50%;
   z-index: 10;
   display: flex;
   flex-direction: column;
-  min-width: 156px;
-  padding: 0 4px 4px;
+  align-items: center;
   transform: translateX(-50%);
-  background: var(--float-bg);
-  border: var(--px) solid var(--float-line);
-  border-bottom-width: 5px;
-  clip-path: var(--notch-lg);
   animation: menu-open 0.14s steps(2, jump-end);
 }
 
 @keyframes menu-open {
   from {
-    clip-path: inset(100% 0 0 0);
+    opacity: 0;
+    transform: translateX(-50%) translateY(-6px);
   }
 }
 
-.pet-menu-title {
-  margin: 0 -4px 4px;
-  padding: 5px 10px 4px;
-  font-family: var(--font-display);
-  font-size: 10px;
-  line-height: 1;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--accent-ink);
-  background: var(--accent);
+.pet-menu-bar {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--float-bg);
+  border: var(--px) solid var(--float-line);
+  border-bottom-width: 4px;
+  clip-path: var(--notch);
 }
 
 .pet-menu-item {
   --btn-bg: transparent;
   --btn-line: transparent;
   --btn-ledge: transparent;
-  justify-content: flex-start;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 10px 4px 0;
+  min-width: 32px;
+  min-height: 30px;
+  padding: 0;
   border-bottom-width: var(--px);
-  font-size: 15px;
-  white-space: nowrap;
   color: var(--text);
 }
 
 .pet-menu-item:active:not(:disabled) {
-  transform: none;
+  transform: translateY(1px);
   margin-bottom: 0;
-}
-
-.pet-menu-cursor {
-  visibility: hidden;
-  color: var(--phosphor);
 }
 
 .pet-menu-item:hover:not(:disabled),
 .pet-menu-item:focus-visible {
-  --btn-bg: var(--surface-2);
-  --btn-line: var(--surface-2);
-  --btn-ledge: var(--surface-2);
+  --btn-bg: var(--accent);
+  --btn-line: var(--accent);
+  --btn-ledge: var(--accent-ledge);
+  color: var(--accent-ink);
   box-shadow: none;
-}
-
-:root[data-theme='light'] .pet-menu-item:hover:not(:disabled),
-:root[data-theme='light'] .pet-menu-item:focus-visible {
-  --btn-bg: #e7dcff;
-  --btn-line: #e7dcff;
-  --btn-ledge: #e7dcff;
-}
-
-.pet-menu-item:hover .pet-menu-cursor,
-.pet-menu-item:focus-visible .pet-menu-cursor {
-  visibility: visible;
 }
 
 .pet-menu-danger {
   color: var(--danger);
+}
+
+.pet-menu-label {
+  margin: 2px 0 0;
+  padding: 2px 6px 1px;
+  font-family: var(--font-display);
+  font-size: 10px;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: var(--px) solid var(--float-line);
+  clip-path: var(--notch);
 }
 
 .pet-init-error {

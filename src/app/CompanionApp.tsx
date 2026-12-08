@@ -321,7 +321,8 @@ export default function CompanionApp({ petId }: { petId: string }) {
         aria-label={`${name} the companion pet, currently ${petState}`}
         title={`${name} — drag to move, right-click for options`}
       >
-        <SpeechBubble text={bubble} />
+        {/* The bubble and the action bar never show at the same time. */}
+        <SpeechBubble text={menuOpen ? null : bubble} />
         <PetCanvas
           petId={petId}
           petState={petState}

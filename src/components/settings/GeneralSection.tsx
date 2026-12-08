@@ -183,7 +183,7 @@ export function GeneralSection() {
           hint={
             platform.soundAvailable
               ? 'Chomps, snores and keyboard clicks.'
-              : "Unavailable: install GStreamer's good plugins (gst-plugins-good / gstreamer1.0-plugins-good) and restart."
+              : 'Unavailable: no audio output device was found.'
           }
           htmlFor="pref-sound"
         >
