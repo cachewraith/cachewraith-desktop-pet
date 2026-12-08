@@ -11,6 +11,8 @@ mod platform;
 mod positioning;
 #[cfg(desktop)]
 mod shortcuts;
+#[cfg(target_os = "linux")]
+mod sound;
 #[cfg(desktop)]
 mod tray;
 #[cfg(desktop)]
@@ -69,6 +71,12 @@ pub fn run() {
             ai::ai_chat,
             ai::ai_test_connection,
             platform::platform_info,
+            #[cfg(target_os = "linux")]
+            sound::sound_clip_play,
+            #[cfg(target_os = "linux")]
+            sound::sound_clip_stop,
+            #[cfg(target_os = "linux")]
+            sound::sound_tones,
             #[cfg(desktop)]
             updates::update_support,
             db::db_location,

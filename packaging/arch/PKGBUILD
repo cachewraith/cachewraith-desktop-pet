@@ -18,8 +18,7 @@ depends=(
   'gtk3'
   'libayatana-appindicator' # tray icon
   'dbus'                    # keyring (Secret Service) and single-instance
-  'gst-plugins-base'        # sound effects
-  'gst-plugins-good'
+  'alsa-lib'                # sound effects (played natively, via PipeWire/Pulse)
   'hicolor-icon-theme'
 )
 makedepends=('git' 'cargo' 'nodejs' 'npm')

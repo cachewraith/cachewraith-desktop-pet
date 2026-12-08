@@ -49,6 +49,10 @@ keyring = { version = "3", features = ["apple-native"] }
 # libdbus development package at build time.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+# Sound effects on Linux go straight to ALSA/PipeWire instead of WebKitGTK's
+# GStreamer path, which needs extra plugins and can abort the page without
+# them. Needs alsa-lib (libasound2-dev / alsa-lib-devel) to build.
+rodio = { version = "0.23", default-features = false, features = ["playback", "mp3"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

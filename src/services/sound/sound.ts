@@ -1,11 +1,17 @@
 /**
- * Tiny WebAudio synth for project-owned interaction sounds. No audio files
- * are shipped; everything is generated, so nothing can fail to load.
- * Respects the mute + volume preferences and avoids overlapping spam.
+ * Pet sound effects: short synthesized blips plus a few bundled clips
+ * (chomping, snoring, slap, typing). Respects the mute + volume preferences
+ * and avoids overlapping spam.
+ *
+ * Windows plays them through WebAudio / <audio>. On Linux the webview's
+ * audio needs GStreamer plugins that many systems lack, so the same sounds
+ * are played natively by Rust (src-tauri/src/sound.rs) instead.
  *
  * Every pet gets its own "voice": a waveform and pitch derived from its
  * category, so a robot buzzes low while a space pet chirps high.
  */
+import { invoke } from '@tauri-apps/api/core';
+
 import type { PetCategory } from '../../features/pet-library/types/pet-library.types';
 import { getPreference } from '../storage/preferences';
 import { logger } from '../../utils/logger';
@@ -42,16 +48,23 @@ let audioContext: AudioContext | null = null;
 let lastPlayed = 0;
 let muted = false;
 /**
- * No audio backend (Linux without gst-plugins-good): stay silent. Starts
+ * No audio output device: stay silent. Starts
  * false and is resolved once per window, so nothing plays before we know.
  */
 let audioAvailable = false;
+/** Linux: hand every sound to Rust instead of the webview. */
+let native = false;
 void getPlatformInfo().then((platform) => {
   audioAvailable = platform.soundAvailable;
+  native = platform.nativeSound;
   if (!audioAvailable) {
-    logger.warn('sound', 'GStreamer audio output missing; sound effects disabled');
+    logger.warn('sound', 'no audio output device; sound effects disabled');
   }
 });
+
+function nativeInvoke(command: string, args: Record<string, unknown>): void {
+  void invoke(command, args).catch((error) => logger.warn('sound', `${command} failed`, error));
+}
 let volume = 0.7; // 0..1, from the soundVolume preference (0–100)
 let voice: PetVoice = CATEGORY_VOICES.ghost;
 
@@ -75,7 +88,9 @@ function canPlay(): boolean {
 }
 
 export async function syncSoundFromPreferences(): Promise<void> {
-  audioAvailable = (await getPlatformInfo()).soundAvailable;
+  const platform = await getPlatformInfo();
+  audioAvailable = platform.soundAvailable;
+  native = platform.nativeSound;
   muted = !(await getPreference('soundEnabled'));
   setVolume(await getPreference('soundVolume'));
 }
@@ -140,11 +155,20 @@ interface LoopingClip {
 }
 
 /** Without `durationMs` the clip loops until stop() is called. */
-function createLoopingClip(url: string, durationMs?: number, fallback?: SoundName): LoopingClip {
+function createLoopingClip(
+  clip: string,
+  url: string,
+  durationMs?: number,
+  fallback?: SoundName
+): LoopingClip {
   let audio: HTMLAudioElement | null = null;
   let stopTimer: number | null = null;
 
   const stop = () => {
+    if (native) {
+      nativeInvoke('sound_clip_stop', { clip });
+      return;
+    }
     if (stopTimer !== null) {
       window.clearTimeout(stopTimer);
       stopTimer = null;
@@ -154,6 +178,10 @@ function createLoopingClip(url: string, durationMs?: number, fallback?: SoundNam
 
   const play = () => {
     if (!canPlay()) return;
+    if (native) {
+      nativeInvoke('sound_clip_play', { clip, looped: true, loopMs: durationMs ?? null, volume });
+      return;
+    }
     try {
       if (!audio) {
         audio = new Audio(url);
@@ -179,11 +207,15 @@ function createLoopingClip(url: string, durationMs?: number, fallback?: SoundNam
 }
 
 /** Plays an audio clip once from the start; a synth sound as fallback. */
-function createOneShotClip(url: string, fallback?: SoundName): () => void {
+function createOneShotClip(clip: string, url: string, fallback?: SoundName): () => void {
   let audio: HTMLAudioElement | null = null;
 
   return () => {
     if (!canPlay()) return;
+    if (native) {
+      nativeInvoke('sound_clip_play', { clip, looped: false, loopMs: null, volume });
+      return;
+    }
     try {
       if (!audio) {
         audio = new Audio(url);
@@ -201,13 +233,13 @@ function createOneShotClip(url: string, fallback?: SoundName): () => void {
   };
 }
 
-const eatingClip = createLoopingClip(nomNomUrl, 3000, 'eat');
-const snoringClip = createLoopingClip(snoreUrl, 5000);
+const eatingClip = createLoopingClip('eat', nomNomUrl, 3000, 'eat');
+const snoringClip = createLoopingClip('snore', snoreUrl, 5000);
 // No duration: the keyboard clatter loops for as long as the user types.
-const typingClip = createLoopingClip(typingUrl);
+const typingClip = createLoopingClip('typing', typingUrl);
 
 /** One-shot slap clip for the slap interaction. */
-export const playSlapSound = createOneShotClip(slapUrl, 'click');
+export const playSlapSound = createOneShotClip('slap', slapUrl, 'click');
 
 /** Loop the keyboard clatter while the pet types along with the user. */
 export const playTypingSound = typingClip.play;
@@ -226,6 +258,16 @@ export function playSound(name: SoundName): void {
   const now = Date.now();
   if (now - lastPlayed < MIN_GAP_MS) return;
   lastPlayed = now;
+
+  // 0.16 at 100% volume → 0.08 at the 50% mark, the original loudness.
+  if (native) {
+    nativeInvoke('sound_tones', {
+      notes: SOUNDS[name].map((note) => ({ ...note, frequency: note.frequency * voice.pitch })),
+      wave: voice.wave,
+      peak: 0.16 * volume * voice.loudness,
+    });
+    return;
+  }
 
   const ctx = getContext();
   if (!ctx) return;

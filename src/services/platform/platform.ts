@@ -12,8 +12,10 @@ export interface PlatformInfo {
   display: DisplayServer;
   keystore: string;
   desktop: string | null;
-  /** False on Linux without GStreamer audio output (gst-plugins-good). */
+  /** False when no audio output device can be opened. */
   soundAvailable: boolean;
+  /** Linux: sounds are played by Rust (ALSA/PipeWire), not the webview. */
+  nativeSound: boolean;
 }
 
 const FALLBACK: PlatformInfo = {
@@ -22,6 +24,7 @@ const FALLBACK: PlatformInfo = {
   keystore: 'system keystore',
   desktop: null,
   soundAvailable: true,
+  nativeSound: false,
 };
 
 let cached: Promise<PlatformInfo> | null = null;
