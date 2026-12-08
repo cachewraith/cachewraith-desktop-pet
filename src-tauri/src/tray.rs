@@ -24,12 +24,15 @@ fn hide_pet(app: &AppHandle) {
 }
 
 pub fn show_settings(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("settings") {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
+    crate::cli::show_settings(app);
 }
+
+/// Autostart wording users recognise on each platform.
+const AUTOSTART_LABEL: &str = if cfg!(target_os = "windows") {
+    "Start with Windows"
+} else {
+    "Start on Login"
+};
 
 fn sound_enabled_pref(app: &AppHandle) -> bool {
     app.store("preferences.json")
@@ -51,7 +54,7 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let autostart = CheckMenuItem::with_id(
         app,
         "autostart",
-        "Start with Windows",
+        AUTOSTART_LABEL,
         true,
         autostart_enabled,
         None::<&str>,

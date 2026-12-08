@@ -2,6 +2,10 @@
 //! user. Privacy: only *whether* any key is currently pressed is checked
 //! (via polling, no keyboard hook). Key identities are never inspected,
 //! stored, logged or transmitted.
+//!
+//! Linux: this reads the X11 keymap, so it works on X11 and under XWayland
+//! (our default on Wayland sessions). Native Wayland offers no global key
+//! state to clients by design; there the pet simply never types along.
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,7 +21,12 @@ const EMIT_GAP: Duration = Duration::from_millis(600);
 
 pub fn spawn_typing_watcher<R: Runtime>(app: AppHandle<R>) {
     thread::spawn(move || {
-        let device = DeviceState::new();
+        // `DeviceState::new()` panics without an X display (pure Wayland)
+        // and release builds abort on panic, so use the checked variant.
+        let Some(device) = DeviceState::checked_new() else {
+            eprintln!("[cachewraith] no X display: typing reaction disabled");
+            return;
+        };
         let mut last_emit = Instant::now() - EMIT_GAP;
         loop {
             thread::sleep(Duration::from_millis(POLL_MS));

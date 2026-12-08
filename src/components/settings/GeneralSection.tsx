@@ -1,8 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 
 import { getAutostartEnabled, setAutostartEnabled } from '../../services/autostart/autostart';
+import {
+  autostartLabel,
+  isWaylandSession,
+  usePlatformInfo,
+} from '../../services/platform/platform';
+import { applyReducedMotion, applyTheme } from '../../services/theme/theme';
 import { playSound, setVolume } from '../../services/sound/sound';
 import { formatAccelerator, getShortcutStatus } from '../../services/shortcuts/shortcuts';
 import type { ShortcutStatus } from '../../services/shortcuts/shortcuts';
@@ -14,6 +20,9 @@ import {
 } from '../../services/storage/preferences';
 import { AppEvents } from '../../types/events';
 import { logger } from '../../utils/logger';
+import { PixelIcon } from '../ui/PixelIcon';
+import { LogLine, Panel, Row, SectionHeader, Segmented, Switch } from './SettingsUi';
+import { UpdatesPanel } from './UpdatesPanel';
 
 export function GeneralSection() {
   const [autostart, setAutostart] = useState(false);
@@ -25,6 +34,7 @@ export function GeneralSection() {
   const [shortcut, setShortcut] = useState<ShortcutStatus | null>(null);
   const [petVisible, setPetVisible] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
+  const platform = usePlatformInfo();
 
   useEffect(() => {
     void (async () => {
@@ -68,7 +78,7 @@ export function GeneralSection() {
       const actual = await setAutostartEnabled(wanted);
       setAutostart(actual);
       if (actual !== wanted) {
-        setMessage('Windows reported a different autostart state than requested.');
+        setMessage('The system reported a different autostart state than requested.');
       }
     } catch (error) {
       setAutostart(await getAutostartEnabled());
@@ -92,13 +102,15 @@ export function GeneralSection() {
 
   const toggleReducedMotion = async (enabled: boolean) => {
     setReducedMotionPref(enabled);
+    applyReducedMotion(enabled);
     await setPreference('reducedMotion', enabled);
-    setMessage('Reduced motion applies fully after the pet window is reopened.');
   };
 
   const changeTheme = async (value: ThemeName) => {
     setTheme(value);
+    applyTheme(value);
     await setPreference('theme', value);
+    await emit(AppEvents.themeChanged, value);
   };
 
   const changePetSize = async (value: PetSizeName) => {
@@ -137,94 +149,153 @@ export function GeneralSection() {
     }
   };
 
+  const shortcutLabel = shortcut
+    ? shortcut.registered
+      ? formatAccelerator(shortcut.accelerator)
+      : `Not registered${shortcut.error ? ` (${shortcut.error})` : ''}`
+    : 'Checking…';
+
   return (
     <section aria-labelledby="general-heading">
-      <h2 id="general-heading">General</h2>
+      <SectionHeader
+        id="general-heading"
+        path="general"
+        title="General"
+        intro="How CacheWraith starts, sounds and sits on your desktop."
+      />
 
-      <label className="setting-row">
-        <input
-          type="checkbox"
-          checked={autostart}
-          onChange={(e) => void toggleAutostart(e.target.checked)}
-        />
-        <span>Start CacheWraith when I sign in to Windows</span>
-      </label>
+      <UpdatesPanel />
 
-      <label className="setting-row">
-        <input
-          type="checkbox"
-          checked={sound}
-          onChange={(e) => void toggleSound(e.target.checked)}
-        />
-        <span>Sound effects</span>
-      </label>
-
-      <label className="setting-row">
-        <span>Volume</span>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          step={5}
-          value={volume}
-          disabled={!sound}
-          onChange={(e) => void changeVolume(Number(e.target.value))}
-          aria-label="Sound volume"
-        />
-        <span className="setting-value">{volume}%</span>
-      </label>
-
-      <label className="setting-row">
-        <input
-          type="checkbox"
-          checked={reducedMotion}
-          onChange={(e) => void toggleReducedMotion(e.target.checked)}
-        />
-        <span>Reduced motion (calmer animations)</span>
-      </label>
-
-      <label className="setting-row">
-        <span>Pet size</span>
-        <select
-          value={petSize}
-          onChange={(e) => void changePetSize(e.target.value as PetSizeName)}
+      <Panel title="Startup & sound" icon="bell">
+        <Row
+          label={autostartLabel(platform)}
+          hint="Wake up the ghost when you sign in."
+          htmlFor="pref-autostart"
         >
-          <option value="small">Small</option>
-          <option value="medium">Medium</option>
-          <option value="large">Large</option>
-        </select>
-      </label>
+          <Switch
+            id="pref-autostart"
+            checked={autostart}
+            onChange={(v) => void toggleAutostart(v)}
+          />
+        </Row>
+        <Row
+          label="Sound effects"
+          hint={
+            platform.soundAvailable
+              ? 'Chomps, snores and keyboard clicks.'
+              : "Unavailable: install GStreamer's good plugins (gst-plugins-good / gstreamer1.0-plugins-good) and restart."
+          }
+          htmlFor="pref-sound"
+        >
+          <Switch
+            id="pref-sound"
+            checked={sound && platform.soundAvailable}
+            disabled={!platform.soundAvailable}
+            onChange={(v) => void toggleSound(v)}
+          />
+        </Row>
+        <Row label="Volume" htmlFor="pref-volume">
+          <div className="range-wrap">
+            <input
+              id="pref-volume"
+              className="px-range"
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={volume}
+              disabled={!sound}
+              style={{ '--fill': `${volume}%` } as CSSProperties}
+              onChange={(e) => void changeVolume(Number(e.target.value))}
+            />
+            <output className="range-value" htmlFor="pref-volume">
+              {String(volume).padStart(3, '\u2007')}%
+            </output>
+          </div>
+        </Row>
+      </Panel>
 
-      <label className="setting-row">
-        <span>Theme</span>
-        <select value={theme} onChange={(e) => void changeTheme(e.target.value as ThemeName)}>
-          <option value="system">System</option>
-          <option value="dark">Dark</option>
-          <option value="light">Light</option>
-        </select>
-      </label>
+      <Panel title="Pet window" icon="ghost">
+        <Row label="Pet size">
+          <Segmented
+            label="Pet size"
+            value={petSize}
+            onChange={(v) => void changePetSize(v)}
+            options={[
+              { value: 'small', label: 'S' },
+              { value: 'medium', label: 'M' },
+              { value: 'large', label: 'L' },
+            ]}
+          />
+        </Row>
+        <Row
+          label="Reduced motion"
+          hint="Calmer animations. Fully applies after the pet window reopens."
+          htmlFor="pref-motion"
+        >
+          <Switch
+            id="pref-motion"
+            checked={reducedMotion}
+            onChange={(v) => void toggleReducedMotion(v)}
+          />
+        </Row>
+        <Row label="Position & visibility">
+          <div className="row-actions">
+            <button type="button" onClick={() => void resetPosition()}>
+              <PixelIcon name="refresh" size={18} />
+              Reset position
+            </button>
+            <button type="button" onClick={() => void togglePetVisibility()}>
+              <PixelIcon name={petVisible ? 'eyeClosed' : 'eye'} size={18} />
+              {petVisible ? 'Hide pet' : 'Show pet'}
+            </button>
+          </div>
+        </Row>
+      </Panel>
 
-      <div className="setting-row">
-        <span>Global shortcut</span>
-        <span className={shortcut?.registered ? 'badge badge-ok' : 'badge badge-warn'}>
-          {shortcut
-            ? shortcut.registered
-              ? `${formatAccelerator(shortcut.accelerator)} — active`
-              : `Not registered${shortcut.error ? ` (${shortcut.error})` : ''}`
-            : 'Checking…'}
-        </span>
-      </div>
+      <Panel title="Look" icon="sun">
+        <Row label="Theme" hint="System follows your desktop's light/dark setting.">
+          <Segmented
+            label="Theme"
+            value={theme}
+            onChange={(v) => void changeTheme(v)}
+            options={[
+              { value: 'system', label: 'System' },
+              { value: 'dark', label: 'Dark', icon: 'moon' },
+              { value: 'light', label: 'Light', icon: 'sun' },
+            ]}
+          />
+        </Row>
+        <Row
+          label="Global shortcut"
+          hint={
+            isWaylandSession(platform) ? (
+              <>
+                Wayland only delivers global keys to some apps. For a reliable hotkey, bind{' '}
+                <code>cachewraith --toggle</code> in your {platform.desktop ?? 'compositor'}{' '}
+                keyboard settings.
+              </>
+            ) : (
+              'Shows or hides the pet from anywhere.'
+            )
+          }
+        >
+          <span
+            className={
+              shortcut?.registered
+                ? 'status-chip status-ok'
+                : shortcut
+                  ? 'status-chip status-warn'
+                  : 'status-chip'
+            }
+          >
+            <PixelIcon name={shortcut?.registered ? 'check' : 'warn'} size={18} />
+            {shortcutLabel}
+          </span>
+        </Row>
+      </Panel>
 
-      <div className="setting-row setting-actions">
-        <button type="button" onClick={() => void resetPosition()}>
-          Reset pet position
-        </button>
-        <button type="button" onClick={() => void togglePetVisibility()}>
-          {petVisible ? 'Hide pet' : 'Show pet'}
-        </button>
-      </div>
-
-      {message && <p className="setting-message">{message}</p>}
+      <LogLine message={message} />
     </section>
   );
 }

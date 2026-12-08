@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+GenericName=Desktop Pet
+Comment=A friendly animated pixel ghost that lives on your desktop
+Exec={{exec}}
+Icon={{icon}}
+Terminal=false
+Categories=Utility;Amusement;
+Keywords=pet;ghost;companion;tamagotchi;
+StartupWMClass=Cachewraith
+StartupNotify=false
+Actions=toggle;settings;
+
+[Desktop Action toggle]
+Name=Show or Hide Pet
+Exec={{exec}} --toggle
+
+[Desktop Action settings]
+Name=Settings
+Exec={{exec}} --settings

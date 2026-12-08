@@ -13,6 +13,7 @@ import nomNomUrl from '../../assets/sounds/nom-nom-nom.mp3';
 import snoreUrl from '../../assets/sounds/snore-mimimimimimi.mp3';
 import slapUrl from '../../assets/sounds/slap-oh_LGvkhyt.mp3';
 import typingUrl from '../../assets/sounds/among-us-typing.mp3';
+import { getPlatformInfo } from '../platform/platform';
 
 type SoundName = 'click' | 'feed' | 'eat' | 'happy' | 'levelUp' | 'message';
 
@@ -40,6 +41,17 @@ const CATEGORY_VOICES: Record<PetCategory, PetVoice> = {
 let audioContext: AudioContext | null = null;
 let lastPlayed = 0;
 let muted = false;
+/**
+ * No audio backend (Linux without gst-plugins-good): stay silent. Starts
+ * false and is resolved once per window, so nothing plays before we know.
+ */
+let audioAvailable = false;
+void getPlatformInfo().then((platform) => {
+  audioAvailable = platform.soundAvailable;
+  if (!audioAvailable) {
+    logger.warn('sound', 'GStreamer audio output missing; sound effects disabled');
+  }
+});
 let volume = 0.7; // 0..1, from the soundVolume preference (0–100)
 let voice: PetVoice = CATEGORY_VOICES.ghost;
 
@@ -57,7 +69,13 @@ export function setPetVoice(category: PetCategory | undefined): void {
   voice = (category && CATEGORY_VOICES[category]) || CATEGORY_VOICES.ghost;
 }
 
+/** True when a sound may be played right now. */
+function canPlay(): boolean {
+  return audioAvailable && !muted && volume > 0;
+}
+
 export async function syncSoundFromPreferences(): Promise<void> {
+  audioAvailable = (await getPlatformInfo()).soundAvailable;
   muted = !(await getPreference('soundEnabled'));
   setVolume(await getPreference('soundVolume'));
 }
@@ -135,7 +153,7 @@ function createLoopingClip(url: string, durationMs?: number, fallback?: SoundNam
   };
 
   const play = () => {
-    if (muted || volume <= 0) return;
+    if (!canPlay()) return;
     try {
       if (!audio) {
         audio = new Audio(url);
@@ -165,7 +183,7 @@ function createOneShotClip(url: string, fallback?: SoundName): () => void {
   let audio: HTMLAudioElement | null = null;
 
   return () => {
-    if (muted || volume <= 0) return;
+    if (!canPlay()) return;
     try {
       if (!audio) {
         audio = new Audio(url);
@@ -204,7 +222,7 @@ export const playSnoreSound = snoringClip.play;
 export const stopSnoreSound = snoringClip.stop;
 
 export function playSound(name: SoundName): void {
-  if (muted || volume <= 0) return;
+  if (!canPlay()) return;
   const now = Date.now();
   if (now - lastPlayed < MIN_GAP_MS) return;
   lastPlayed = now;

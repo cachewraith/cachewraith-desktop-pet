@@ -7,15 +7,42 @@ import {
   savePetName,
   savePetStats,
 } from '../../features/pet/pet.repository';
-import { applyDelta, INTERACTION_DELTAS, moodForStats } from '../../features/pet/pet.stats';
+import {
+  applyDelta,
+  experienceForLevel,
+  INTERACTION_DELTAS,
+  moodForStats,
+} from '../../features/pet/pet.stats';
+import { PetAnimationPreview } from '../../features/pet-library/components/PetAnimationPreview';
+import { useActivePetManifest } from '../../features/pet-library/useActivePetManifest';
 import type { PetProfile } from '../../features/pet/pet.types';
 import { AppEvents } from '../../types/events';
+import { errorMessage } from '../../utils/errors';
 import { logger } from '../../utils/logger';
+import { PixelIcon, type PixelIconName } from '../ui/PixelIcon';
+import { LogLine, Panel, Row, SectionHeader } from './SettingsUi';
 
-function StatBar({ label, value }: { label: string; value: number }) {
+const SEGMENTS = 12;
+
+/** Segmented "HP bar". `invert` marks stats where high is bad (hunger). */
+function StatBar({
+  label,
+  value,
+  icon,
+  invert,
+}: {
+  label: string;
+  value: number;
+  icon: PixelIconName;
+  invert?: boolean;
+}) {
+  const lit = Math.round((value / 100) * SEGMENTS);
+  const level = invert ? 100 - value : value;
+  const tone = level <= 20 ? 'bad' : level <= 45 ? 'warn' : 'good';
   return (
-    <div className="stat-bar-row">
-      <span className="stat-bar-label">{label}</span>
+    <div className={`stat stat-${tone}`}>
+      <PixelIcon name={icon} size={18} className="stat-icon" />
+      <span className="stat-label">{label}</span>
       <div
         className="stat-bar"
         role="progressbar"
@@ -24,9 +51,11 @@ function StatBar({ label, value }: { label: string; value: number }) {
         aria-valuemax={100}
         aria-label={label}
       >
-        <div className="stat-bar-fill" style={{ width: `${value}%` }} />
+        {Array.from({ length: SEGMENTS }, (_, i) => (
+          <i key={i} className={i < lit ? 'seg seg-on' : 'seg'} />
+        ))}
       </div>
-      <span className="stat-bar-value">{value}</span>
+      <span className="stat-value">{value}</span>
     </div>
   );
 }
@@ -36,6 +65,7 @@ export function PetSection() {
   const [nameDraft, setNameDraft] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const manifest = useActivePetManifest();
 
   const refresh = async () => {
     try {
@@ -60,7 +90,7 @@ export function PetSection() {
       await refresh();
       setMessage('Name saved.');
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Could not save the name.');
+      setMessage(errorMessage(error, 'Could not save the name.'));
     }
   };
 
@@ -87,67 +117,115 @@ export function PetSection() {
     }
   };
 
+  const xpFloor = profile ? experienceForLevel(profile.level) : 0;
+  const xpCeil = profile ? experienceForLevel(profile.level + 1) : 1;
+  const xpPct = profile
+    ? Math.min(
+        100,
+        Math.round(((profile.experience - xpFloor) / Math.max(1, xpCeil - xpFloor)) * 100)
+      )
+    : 0;
+
   return (
     <section aria-labelledby="pet-heading">
-      <h2 id="pet-heading">Pet</h2>
+      <SectionHeader
+        id="pet-heading"
+        path="pet"
+        title="Pet"
+        intro="Your ghost's name, mood and vital stats."
+      />
 
-      <label className="setting-row">
-        <span>Pet name</span>
-        <input
-          type="text"
-          value={nameDraft}
-          maxLength={40}
-          onChange={(e) => setNameDraft(e.target.value)}
-          aria-label="Pet name"
-        />
-        <button type="button" onClick={() => void rename()} disabled={!nameDraft.trim()}>
-          Save
-        </button>
-      </label>
-
-      {profile && (
-        <>
-          <p className="setting-hint">
-            Mood: <strong>{profile.mood}</strong> · Level {profile.level} · {profile.experience} XP
-            · adopted {profile.createdAt.slice(0, 10)}
-          </p>
-          <StatBar label="Happiness" value={profile.happiness} />
-          <StatBar label="Energy" value={profile.energy} />
-          <StatBar label="Hunger" value={profile.hunger} />
-        </>
-      )}
-
-      <div className="setting-row setting-actions">
-        <button type="button" onClick={() => void interact('feed')}>
-          🍬 Feed
-        </button>
-        <button type="button" onClick={() => void interact('pet')}>
-          💜 Pet
-        </button>
-        <button type="button" onClick={() => void refresh()}>
-          ↻ Refresh
-        </button>
-      </div>
-
-      <div className="danger-zone">
-        {!confirmReset ? (
-          <button type="button" className="danger" onClick={() => setConfirmReset(true)}>
-            Reset pet progress…
-          </button>
-        ) : (
-          <div className="confirm-row" role="alertdialog" aria-label="Confirm pet reset">
-            <span>Reset level, XP and stats? This cannot be undone.</span>
-            <button type="button" className="danger" onClick={() => void doReset()}>
-              Yes, reset
-            </button>
-            <button type="button" onClick={() => setConfirmReset(false)}>
-              Cancel
+      <div className="pet-hero">
+        <div className="pet-stage" aria-hidden="true">
+          {manifest && <PetAnimationPreview manifest={manifest} playing scale={4} />}
+        </div>
+        <div className="pet-hero-info">
+          <label className="row-label" htmlFor="pet-name">
+            Name
+          </label>
+          <div className="inline-field">
+            <input
+              id="pet-name"
+              type="text"
+              value={nameDraft}
+              maxLength={40}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && nameDraft.trim()) void rename();
+              }}
+            />
+            <button type="button" onClick={() => void rename()} disabled={!nameDraft.trim()}>
+              Save
             </button>
           </div>
-        )}
+          {profile && (
+            <>
+              <div className="level-line">
+                <span className="level-tag">LV {profile.level}</span>
+                <span className="mood-tag">{profile.mood}</span>
+              </div>
+              <div
+                className="xp-bar"
+                role="progressbar"
+                aria-label="Experience to next level"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={xpPct}
+              >
+                <span style={{ width: `${xpPct}%` }} />
+              </div>
+              <p className="row-hint">
+                {profile.experience} XP · {Math.max(0, xpCeil - profile.experience)} to LV{' '}
+                {profile.level + 1} · adopted {profile.createdAt.slice(0, 10)}
+              </p>
+            </>
+          )}
+        </div>
       </div>
 
-      {message && <p className="setting-message">{message}</p>}
+      {profile && (
+        <Panel title="Vitals" icon="heart">
+          <StatBar label="Happiness" icon="heart" value={profile.happiness} />
+          <StatBar label="Energy" icon="bolt" value={profile.energy} />
+          <StatBar label="Hunger" icon="cookie" value={profile.hunger} invert />
+          <div className="row-actions panel-actions">
+            <button type="button" className="primary" onClick={() => void interact('feed')}>
+              <PixelIcon name="cookie" size={18} />
+              Feed
+            </button>
+            <button type="button" onClick={() => void interact('pet')}>
+              <PixelIcon name="heart" size={18} />
+              Pet
+            </button>
+            <button type="button" className="ghost-button" onClick={() => void refresh()}>
+              <PixelIcon name="refresh" size={18} />
+              Refresh
+            </button>
+          </div>
+        </Panel>
+      )}
+
+      <Panel title="Danger zone" icon="warn" tone="danger">
+        <Row label="Reset progress" hint="Level, XP and stats go back to a fresh ghost.">
+          {!confirmReset ? (
+            <button type="button" className="danger" onClick={() => setConfirmReset(true)}>
+              Reset…
+            </button>
+          ) : (
+            <div className="confirm-row" role="alertdialog" aria-label="Confirm pet reset">
+              <span>This cannot be undone.</span>
+              <button type="button" className="danger-solid" onClick={() => void doReset()}>
+                Yes, reset
+              </button>
+              <button type="button" onClick={() => setConfirmReset(false)}>
+                Cancel
+              </button>
+            </div>
+          )}
+        </Row>
+      </Panel>
+
+      <LogLine message={message} />
     </section>
   );
 }

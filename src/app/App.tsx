@@ -43,11 +43,7 @@ import {
   stopTypingSound,
   syncSoundFromPreferences,
 } from '../services/sound/sound';
-import {
-  getPreference,
-  PET_SIZE_SCALES,
-  type PetSizeName,
-} from '../services/storage/preferences';
+import { getPreference, PET_SIZE_SCALES, type PetSizeName } from '../services/storage/preferences';
 import { syncCompanionWindows } from '../services/windows/companionWindows';
 import {
   hidePetWindow,
@@ -512,7 +508,8 @@ export default function App() {
         <div className="pet-status-row">
           {stats && (
             <span className="level-indicator" title={`Level ${stats.level} — mood: ${mood}`}>
-              Lv {stats.level}
+              <span className="level-indicator-lv">LV</span>
+              {stats.level}
             </span>
           )}
         </div>
@@ -520,6 +517,7 @@ export default function App() {
 
       {menuOpen && (
         <PetMenu
+          petName={petName}
           sleeping={petState === 'sleeping'}
           onFeed={feed}
           onPet={petThePet}

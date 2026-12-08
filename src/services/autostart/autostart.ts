@@ -1,6 +1,7 @@
 /**
- * Windows autostart via the official Tauri autostart plugin. Always report
- * the real OS state; never assume a toggle succeeded.
+ * Start-on-login via the official Tauri autostart plugin: a registry Run
+ * entry on Windows, an XDG `~/.config/autostart/*.desktop` file on Linux.
+ * Always report the real OS state; never assume a toggle succeeded.
  */
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
 
@@ -30,8 +31,8 @@ export async function setAutostartEnabled(wanted: boolean): Promise<boolean> {
     logger.error('autostart', 'failed to change autostart', error);
     throw new Error(
       wanted
-        ? 'Windows did not allow enabling autostart. You can add CacheWraith manually in Task Manager → Startup apps.'
-        : 'Could not disable autostart. You can remove CacheWraith in Task Manager → Startup apps.',
+        ? "The system did not allow enabling autostart. Add CacheWraith to your startup apps manually (Windows: Task Manager → Startup apps; Linux: your desktop's autostart settings or exec-once)."
+        : 'Could not disable autostart. Remove CacheWraith from your startup apps manually.',
       { cause: error }
     );
   }

@@ -1,0 +1,197 @@
+name: CI
+
+# Pull requests into master must pass `frontend` and `rust` before merging.
+# Every push to master (i.e. each merge) runs the same checks, then builds
+# the installers for Windows and Linux and install-tests the Linux packages
+# on the distributions we support.
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  NODE_VERSION: 22
+
+jobs:
+  frontend:
+    name: Frontend (format, lint, types, tests, build)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm run build
+
+  rust:
+    name: Rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # ubuntu-22.04: oldest glibc we build Linux packages against.
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libxdo-dev libssl-dev libdbus-1-dev build-essential file
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: cargo fmt
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: cargo fmt --check
+      - name: cargo clippy
+        working-directory: src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test --locked
+
+  bundle:
+    name: Installers (${{ matrix.os }})
+    if: github.event_name != 'pull_request'
+    needs: [frontend, rust]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            artifact: linux-packages
+            paths: |
+              src-tauri/target/release/bundle/deb/*.deb
+              src-tauri/target/release/bundle/rpm/*.rpm
+              src-tauri/target/release/bundle/appimage/*.AppImage
+          - os: windows-latest
+            artifact: windows-installers
+            paths: |
+              src-tauri/target/release/bundle/msi/*.msi
+              src-tauri/target/release/bundle/nsis/*.exe
+    runs-on: ${{ matrix.os }}
+    env:
+      # linuxdeploy is itself an AppImage; CI runners have no FUSE.
+      APPIMAGE_EXTRACT_AND_RUN: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libxdo-dev libssl-dev libdbus-1-dev build-essential file
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: release
+      - run: npm ci --no-audit --no-fund
+      - run: npm run tauri -- build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.paths }}
+          if-no-files-found: error
+          retention-days: 14
+
+  linux-install:
+    name: Install test (${{ matrix.distro }})
+    if: github.event_name != 'pull_request'
+    needs: bundle
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: debian:12
+            kind: deb
+          - distro: debian:13
+            kind: deb
+          - distro: ubuntu:22.04
+            kind: deb
+          - distro: ubuntu:24.04
+            kind: deb
+          - distro: fedora:latest
+            kind: rpm
+          # Arch / Omarchy: install the PKGBUILD's runtime dependencies and
+          # check that the release binary resolves all of its libraries.
+          - distro: archlinux:latest
+            kind: arch
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.distro }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: packaging
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: pkgs
+      - name: Install the package
+        shell: bash
+        run: |
+          set -euxo pipefail
+          case "${{ matrix.kind }}" in
+            deb)
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update
+              apt-get install -y ./pkgs/deb/*.deb
+              ;;
+            rpm)
+              dnf install -y ./pkgs/rpm/*.rpm
+              ;;
+            arch)
+              pacman -Syu --noconfirm --needed libarchive
+              source packaging/arch/PKGBUILD
+              pacman -S --noconfirm --needed "${depends[@]}"
+              mkdir deb && bsdtar -xf pkgs/deb/*.deb -C deb
+              bsdtar -xf deb/data.tar.* -C /
+              ;;
+          esac
+      - name: Binary resolves its libraries and starts
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test -x /usr/bin/cachewraith
+          if ldd /usr/bin/cachewraith | grep 'not found'; then
+            echo "missing shared libraries"; exit 1
+          fi
+          # Loaded at runtime with dlopen, so ldd cannot see it.
+          ls /usr/lib*/libayatana-appindicator3.so* /usr/lib/*/libayatana-appindicator3.so* 2>/dev/null | grep -q . \
+            || { echo "tray library (libayatana-appindicator3) missing"; exit 1; }
+          /usr/bin/cachewraith --version
+          /usr/bin/cachewraith --help
+      - name: Desktop entry is valid
+        if: matrix.kind != 'arch'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          entry=$(ls /usr/share/applications/*.desktop | grep -i cachewraith)
+          grep -q '^Exec=cachewraith$' "$entry"
+          grep -q '^Exec=cachewraith --toggle$' "$entry"
+          ! grep -q '{{' "$entry"

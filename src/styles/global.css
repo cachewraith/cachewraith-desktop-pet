@@ -1,19 +1,144 @@
+/* =====================================================================
+   CacheWraith — "crypt console" pixel design system
+   ---------------------------------------------------------------------
+   Everything snaps to a 2px grid: notched corners (clip-path), hard
+   ledges instead of soft shadows, stepped (not eased) motion, and one
+   hand-tuned palette shared with the pet sprites.
+   ===================================================================== */
+
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Surfaces: violet-black crypt stone */
+  --bg: #120d1d;
+  --bg-dither: #171126;
+  --surface: #1b1430;
+  --surface-2: #251c3f;
+  --sunken: #0c0815;
+  --line: #4b3d78;
+  --line-strong: #7a64c8;
+  --ink: #06030c;
+
+  /* Text */
+  --text: #efe8ff;
+  --text-dim: #b3a8d6;
+  --text-faint: #8d81b6;
+
+  /* Signals */
+  --accent: #a68bff; /* ectoplasm */
+  --accent-ink: #150c30;
+  --accent-ledge: #4f36b3;
+  --phosphor: #5ef2e6; /* terminal cyan */
+  --phosphor-ink: #04201f;
+  --amber: #ffc95e;
+  --good: #9cf26b;
+  --pink: #ff8fc8;
+  --danger: #ff6f91;
+  --danger-ink: #2a0712;
+  --danger-ledge: #9e2246;
+  --focus: #5ef2e6;
+
+  /* Pet-window chrome (bubbles, menus) floats over any wallpaper */
+  --float-bg: #1b1430;
+  --float-line: #06030c;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  /* Surfaces: bone parchment with ink outlines */
+  --bg: #e8dec8;
+  --bg-dither: #e1d5bb;
+  --surface: #f6efdf;
+  --surface-2: #fffaf0;
+  --sunken: #fffdf8;
+  --line: #2b2045;
+  --line-strong: #2b2045;
+  --ink: #2b2045;
+
+  --text: #1d1530;
+  --text-dim: #4a3f66;
+  --text-faint: #5b5079;
+
+  --accent: #6a4be0;
+  --accent-ink: #ffffff;
+  --accent-ledge: #2f1d85;
+  --phosphor: #08737a;
+  --phosphor-ink: #ffffff;
+  --amber: #8f5600;
+  --good: #2c7410;
+  --pink: #b8286d;
+  --danger: #bd2149;
+  --danger-ink: #ffffff;
+  --danger-ledge: #6e0f29;
+  --focus: #6a4be0;
+
+  --float-bg: #fffaf0;
+  --float-line: #2b2045;
+}
+
 :root {
-  --cw-purple: #9d8cff;
-  --cw-purple-deep: #6b56d6;
-  --cw-cyan: #4fd8ff;
-  --cw-pink: #ff9ad5;
-  --cw-ink: #1c1533;
-  --cw-panel: rgba(28, 21, 51, 0.92);
-  --cw-panel-border: rgba(157, 140, 255, 0.45);
-  --cw-text: #efeaff;
-  --cw-text-dim: #b9aede;
-  --cw-danger: #ff6b8b;
-  font-family:
-    'Segoe UI',
-    system-ui,
-    -apple-system,
-    sans-serif;
+  /* Pet stages look like a little dusk-lit screen in both themes, so the
+     sprites always sit on the backdrop they were shaded for. */
+  --stage-bg: #1f1838;
+  --stage-dither: #282048;
+  --stage-ground: #5a4b8c;
+  --stage-floor: #2e2552;
+
+  --px: 2px;
+  --font-display: 'Silkscreen', 'Pixelify Sans', monospace;
+  --font-body: 'Pixelify Sans', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'VT323', Consolas, monospace;
+
+  /* Notched corners: one 2px step, and a two-step 4px corner for panels */
+  --notch: polygon(
+    2px 0,
+    calc(100% - 2px) 0,
+    calc(100% - 2px) 2px,
+    100% 2px,
+    100% calc(100% - 2px),
+    calc(100% - 2px) calc(100% - 2px),
+    calc(100% - 2px) 100%,
+    2px 100%,
+    2px calc(100% - 2px),
+    0 calc(100% - 2px),
+    0 2px,
+    2px 2px
+  );
+  --notch-lg: polygon(
+    4px 0,
+    calc(100% - 4px) 0,
+    calc(100% - 4px) 2px,
+    calc(100% - 2px) 2px,
+    calc(100% - 2px) 4px,
+    100% 4px,
+    100% calc(100% - 4px),
+    calc(100% - 2px) calc(100% - 4px),
+    calc(100% - 2px) calc(100% - 2px),
+    calc(100% - 4px) calc(100% - 2px),
+    calc(100% - 4px) 100%,
+    4px 100%,
+    4px calc(100% - 2px),
+    2px calc(100% - 2px),
+    2px calc(100% - 4px),
+    0 calc(100% - 4px),
+    0 4px,
+    2px 4px,
+    2px 2px,
+    4px 2px
+  );
+
+  /* Motion is stepped like sprite frames, never eased */
+  --step-fast: 90ms steps(2, jump-end);
+  --step: 160ms steps(3, jump-end);
+
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--text);
+  font-synthesis: none;
+  text-rendering: optimizeSpeed;
 }
 
 * {
@@ -36,49 +161,169 @@ body.window-pet {
   -webkit-user-select: none;
 }
 
+/* 2px checker dither: texture without gradients. */
 body.window-settings {
-  background: linear-gradient(160deg, #171029 0%, #1e1638 60%, #251a45 100%);
-  color: var(--cw-text);
+  color: var(--text);
+  background-color: var(--bg);
+  background-image: conic-gradient(
+    var(--bg-dither) 25%,
+    transparent 0 50%,
+    var(--bg-dither) 0 75%,
+    transparent 0
+  );
+  background-size: 4px 4px;
 }
 
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+
+code,
+kbd,
+samp,
+.mono {
+  font-family: var(--font-mono);
+  font-size: 1.2em;
+  line-height: 1;
+}
+
+a {
+  color: var(--phosphor);
+}
+
+/* ---------------------------------------------------------------------
+   Buttons: chunky keycaps with a hard ledge that "presses" 2px down
+   --------------------------------------------------------------------- */
 button {
+  --btn-bg: var(--surface-2);
+  --btn-fg: var(--text);
+  --btn-line: var(--line-strong);
+  --btn-ledge: var(--ink);
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 14px 4px;
   font: inherit;
-  color: var(--cw-text);
-  background: rgba(157, 140, 255, 0.18);
-  border: 1px solid var(--cw-panel-border);
-  border-radius: 8px;
-  padding: 6px 12px;
+  font-size: 15px;
+  line-height: 1.1;
+  color: var(--btn-fg);
+  background: var(--btn-bg);
+  border: var(--px) solid var(--btn-line);
+  border-bottom: 6px solid var(--btn-ledge);
+  border-radius: 0;
+  clip-path: var(--notch);
   cursor: pointer;
+  transition:
+    transform var(--step-fast),
+    background-color var(--step-fast);
 }
 
 button:hover:not(:disabled) {
-  background: rgba(157, 140, 255, 0.32);
+  --btn-bg: var(--line);
+}
+
+:root[data-theme='light'] button:hover:not(:disabled) {
+  --btn-bg: #e7dcff;
+}
+
+button:active:not(:disabled) {
+  transform: translateY(4px);
+  border-bottom-width: var(--px);
+  margin-bottom: 4px;
 }
 
 button:disabled {
-  opacity: 0.5;
-  cursor: default;
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+button.primary {
+  --btn-bg: var(--accent);
+  --btn-fg: var(--accent-ink);
+  --btn-line: var(--accent-ledge);
+  --btn-ledge: var(--accent-ledge);
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+  --btn-bg: color-mix(in srgb, var(--accent) 85%, white);
+}
+
+button.danger {
+  --btn-bg: transparent;
+  --btn-fg: var(--danger);
+  --btn-line: var(--danger);
+  --btn-ledge: var(--danger-ledge);
+}
+
+button.danger:hover:not(:disabled),
+button.danger-solid {
+  --btn-bg: var(--danger);
+  --btn-fg: var(--danger-ink);
+  --btn-line: var(--danger-ledge);
+  --btn-ledge: var(--danger-ledge);
+}
+
+/* Flat, ledge-less button for toolbars and inline actions */
+button.ghost-button {
+  --btn-bg: transparent;
+  --btn-line: transparent;
+  --btn-ledge: transparent;
+  border-bottom-width: var(--px);
+  min-height: 32px;
+  padding: 4px 8px;
+}
+
+button.ghost-button:hover:not(:disabled) {
+  --btn-bg: var(--surface-2);
+  --btn-line: var(--line);
+  --btn-ledge: var(--line);
+}
+
+button.ghost-button:active:not(:disabled) {
+  transform: translateY(2px);
+  margin-bottom: 0;
+}
+
+button.icon-only {
+  min-width: 36px;
+  padding-inline: 8px;
+}
+
+/* ---------------------------------------------------------------------
+   Focus: clip-path hides outlines, so focus is drawn inside the notch
+   --------------------------------------------------------------------- */
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
-textarea:focus-visible,
-[tabindex]:focus-visible {
-  outline: 2px solid var(--cw-cyan);
-  outline-offset: 2px;
+textarea:focus-visible {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: inset 0 0 0 var(--px) var(--focus);
 }
 
-button.primary {
-  background: var(--cw-purple-deep);
-  border-color: var(--cw-purple);
-}
-
-button.danger {
-  border-color: var(--cw-danger);
-  color: #ffc4d2;
-}
-
+/* ---------------------------------------------------------------------
+   Text fields
+   --------------------------------------------------------------------- */
 input[type='text'],
 input[type='password'],
 input[type='search'],
@@ -86,11 +331,160 @@ input:not([type]),
 select,
 textarea {
   font: inherit;
-  color: var(--cw-text);
-  background: rgba(12, 8, 28, 0.65);
-  border: 1px solid var(--cw-panel-border);
-  border-radius: 8px;
-  padding: 6px 10px;
+  font-size: 15px;
+  color: var(--text);
+  background: var(--sunken);
+  border: var(--px) solid var(--line);
+  border-top-color: var(--ink);
+  border-left-color: var(--ink);
+  border-radius: 0;
+  clip-path: var(--notch);
+  padding: 7px 10px;
+  min-height: 36px;
+}
+
+:root[data-theme='light'] :is(input, select, textarea) {
+  border-color: var(--line);
+  border-top-width: 4px;
+  padding-top: 5px;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-faint);
+  opacity: 1;
+}
+
+textarea {
+  line-height: 1.4;
+  resize: vertical;
+}
+
+/* Pixel caret drawn with stacked gradients, so it follows the theme */
+select {
+  appearance: none;
+  padding-right: 34px;
+  cursor: pointer;
+  background-image:
+    linear-gradient(var(--text), var(--text)), linear-gradient(var(--text), var(--text)),
+    linear-gradient(var(--text), var(--text));
+  background-repeat: no-repeat;
+  background-size:
+    10px 2px,
+    6px 2px,
+    2px 2px;
+  background-position:
+    right 12px top calc(50% - 2px),
+    right 14px top 50%,
+    right 16px top calc(50% + 2px);
+}
+
+select option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* ---------------------------------------------------------------------
+   Switch: a checkbox drawn as a pixel toggle (knob = gradient layer)
+   --------------------------------------------------------------------- */
+input[type='checkbox'].px-switch {
+  appearance: none;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 24px;
+  margin: 0;
+  cursor: pointer;
+  background-color: var(--sunken);
+  background-image: linear-gradient(var(--text-faint), var(--text-faint));
+  background-repeat: no-repeat;
+  background-size: 14px 14px;
+  background-position: 3px 50%;
+  border: var(--px) solid var(--line);
+  clip-path: var(--notch);
+  transition:
+    background-position var(--step),
+    background-color var(--step-fast);
+}
+
+input[type='checkbox'].px-switch:checked {
+  background-color: var(--phosphor);
+  background-image: linear-gradient(var(--phosphor-ink), var(--phosphor-ink));
+  background-position: calc(100% - 3px) 50%;
+  border-color: var(--phosphor);
+}
+
+input[type='checkbox'].px-switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+input[type='checkbox'].px-switch:focus-visible {
+  border-color: var(--focus);
+  box-shadow: inset 0 0 0 var(--px) var(--bg);
+}
+
+/* ---------------------------------------------------------------------
+   Range: sunken segmented track, square keycap thumb
+   --------------------------------------------------------------------- */
+input[type='range'].px-range {
+  --fill: 50%;
+  appearance: none;
+  height: 24px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].px-range::-webkit-slider-runnable-track {
+  height: 12px;
+  border: var(--px) solid var(--line);
+  border-top-color: var(--ink);
+  background:
+    repeating-linear-gradient(90deg, transparent 0 6px, var(--sunken) 6px 8px),
+    linear-gradient(90deg, var(--accent) var(--fill), var(--sunken) var(--fill));
+}
+
+input[type='range'].px-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 22px;
+  margin-top: -7px;
+  background: var(--text);
+  border: var(--px) solid var(--ink);
+  border-bottom-width: 5px;
+}
+
+input[type='range'].px-range:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+input[type='range'].px-range:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------------
+   Utilities
+   --------------------------------------------------------------------- */
+.px-icon {
+  flex: 0 0 auto;
+  display: block;
+  image-rendering: pixelated;
+}
+
+kbd {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 6px 1px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: var(--px) solid var(--line-strong);
+  border-bottom-width: 4px;
+  clip-path: var(--notch);
 }
 
 .visually-hidden {
@@ -104,16 +498,34 @@ textarea {
 
 .error-fallback {
   padding: 24px;
-  color: var(--cw-text);
-  background: var(--cw-panel);
-  border-radius: 12px;
   margin: 16px;
+  color: var(--text);
   text-align: center;
+  background: var(--surface);
+  border: var(--px) solid var(--danger);
+  clip-path: var(--notch-lg);
+}
+
+/* Blinking block cursor, stepped like a terminal */
+.blink {
+  animation: px-blink 1s steps(1, jump-end) infinite;
+}
+
+@keyframes px-blink {
+  50% {
+    opacity: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+:root[data-reduced-motion='true'] * {
+  animation: none !important;
+  transition: none !important;
 }

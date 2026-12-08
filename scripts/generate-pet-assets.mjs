@@ -53,17 +53,93 @@ function encodePng(rgba, width, height) {
   ]);
 }
 
-// ---------- frame drawing ----------
+// ---------- colour ramps ----------
+// Every body colour gets a hue-shifted ramp (warm highlight, cool shadow,
+// deep hue-tinted outline) instead of flat fills or pure-black lines.
 function hexToRgb(hex) {
   const h = hex.replace('#', '');
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
 }
+function rgbToHsl([r, g, b]) {
+  r /= 255;
+  g /= 255;
+  b /= 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h;
+  if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+function hslToHex(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  s = Math.min(1, Math.max(0, s));
+  l = Math.min(1, Math.max(0, l));
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  const [r, g, b] =
+    h < 60
+      ? [c, x, 0]
+      : h < 120
+        ? [x, c, 0]
+        : h < 180
+          ? [0, c, x]
+          : h < 240
+            ? [0, x, c]
+            : h < 300
+              ? [x, 0, c]
+              : [c, 0, x];
+  const hex = (v) =>
+    Math.round((v + m) * 255)
+      .toString(16)
+      .padStart(2, '0');
+  return `#${hex(r)}${hex(g)}${hex(b)}`;
+}
+/** Move hue `h` toward `target` by up to `amount` degrees (shortest way). */
+function shiftHue(h, target, amount) {
+  const diff = ((target - h + 540) % 360) - 180;
+  return h + Math.sign(diff) * Math.min(Math.abs(diff), amount);
+}
+const rampCache = new Map();
+function ramp(hex) {
+  if (rampCache.has(hex)) return rampCache.get(hex);
+  const [h, s, l] = rgbToHsl(hexToRgb(hex));
+  const grey = s < 0.08;
+  const r = {
+    base: hex,
+    hi: hslToHex(grey ? h : shiftHue(h, 55, 12), s + 0.04, Math.min(0.96, l + 0.11)),
+    mid: hslToHex(
+      grey ? 250 : shiftHue(h, 255, 6),
+      grey ? 0.12 : s + 0.02,
+      Math.max(0.12, l - 0.07)
+    ),
+    lo: hslToHex(
+      grey ? 250 : shiftHue(h, 255, 11),
+      grey ? 0.18 : s + 0.03,
+      Math.max(0.1, l - 0.15)
+    ),
+    out: hslToHex(
+      shiftHue(grey ? 255 : h, 262, 26),
+      Math.min(0.62, 0.2 + s * 0.5),
+      Math.min(0.17, 0.06 + l * 0.12)
+    ),
+  };
+  rampCache.set(hex, r);
+  return r;
+}
 
+// ---------- frame drawing ----------
 class Frame {
   constructor() {
     this.buf = Buffer.alloc(CANVAS * CANVAS * 4);
   }
-  set(x, y, hex) {
+  set(x, y, hex, alpha = 255) {
     x = Math.round(x);
     y = Math.round(y);
     if (x < 0 || y < 0 || x >= CANVAS || y >= CANVAS || !hex) return;
@@ -72,47 +148,157 @@ class Frame {
     this.buf[i] = r;
     this.buf[i + 1] = g;
     this.buf[i + 2] = b;
-    this.buf[i + 3] = 255;
+    this.buf[i + 3] = alpha;
   }
 }
 
+const SHADOW = '#0b0714';
+const TEAR = '#7fd8ff';
+const SNACK = { crust: '#f2a65a', chip: '#7a3b1e', glint: '#ffe0a8' };
+
 /**
  * Render one frame of a pet.
- * state: { dx, dy, eyes: 'open'|'closed'|'sad', mouth: 'closed'|'open', extras: [[x,y,hex]] }
+ *
+ * state: { dx, dy, eyes: 'open'|'closed'|'sad', mouth: 'closed'|'open',
+ *          tear: number|null, snack: 0-3|null, extras: [[x,y,hex]] }
+ *
+ * Pipeline: place art → light from the top-left (rim highlight, two-pixel
+ * underside shadow) → hue-tinted 1px outline → ground shadow → effects.
+ * Characters listed in `pet.flat` (blush, gems, lights…) keep their flat
+ * colour so small accents stay crisp.
  */
 function renderFrame(pet, state) {
   const frame = new Frame();
   const rows = pet.art;
   const artH = rows.length;
   const artW = Math.max(...rows.map((r) => r.length));
+  const dy = state.dy ?? 0;
   const offX = Math.floor((CANVAS - artW) / 2) + (state.dx ?? 0);
-  const offY = CANVAS - 2 - artH + (state.dy ?? 0);
+  const offY = CANVAS - 3 - artH + dy;
+  const flat = pet.flat ?? '';
+
+  /** @type {({ color: string, base: string, kind: string } | null)[]} */
+  const grid = new Array(CANVAS * CANVAS).fill(null);
+  const at = (x, y) => (x < 0 || y < 0 || x >= CANVAS || y >= CANVAS ? null : grid[y * CANVAS + x]);
+  const put = (x, y, cell) => {
+    if (x < 0 || y < 0 || x >= CANVAS || y >= CANVAS) return;
+    grid[y * CANVAS + x] = cell;
+  };
+  const isEye = (x, y) => y >= 0 && y < artH && rows[y][x] === 'E';
+
+  let eyeAnchor = null; // bottom-left eye pixel, for tears
+  let mouthAnchor = null; // left mouth pixel, for snacks
 
   for (let y = 0; y < artH; y++) {
     const row = rows[y];
     for (let x = 0; x < row.length; x++) {
       const ch = row[x];
       if (ch === '.' || ch === ' ') continue;
-      let color;
+      const cx = offX + x;
+      const cy = offY + y;
       if (ch === 'E') {
-        const belowIsEye = y + 1 < artH && rows[y + 1][x] === 'E';
-        const aboveIsEye = y > 0 && rows[y - 1][x] === 'E';
-        if (state.eyes === 'closed') {
-          // Eyes shut: body color, with a dark lid line on the bottom cell.
-          color = belowIsEye ? pet.cover : pet.lineColor;
-        } else if (state.eyes === 'sad' && belowIsEye && !aboveIsEye) {
-          // Half-lidded: cover the top cell of a vertical eye pair.
-          color = pet.cover;
-        } else {
-          color = pet.eyeColor;
+        if (
+          !eyeAnchor ||
+          x < eyeAnchor.x - offX ||
+          (x === eyeAnchor.x - offX && cy > eyeAnchor.y)
+        ) {
+          eyeAnchor = { x: cx, y: cy };
         }
+        const below = isEye(x, y + 1);
+        const above = isEye(x, y - 1);
+        const left = row[x - 1] === 'E';
+        let color = pet.eyeColor;
+        let kind = 'eye';
+        if (state.eyes === 'closed') {
+          color = below ? pet.cover : pet.lineColor;
+          kind = below ? 'body' : 'eye';
+        } else if (state.eyes === 'sad' && below && !above) {
+          color = pet.cover;
+          kind = 'body';
+        } else if (!above && !left && state.eyes !== 'sad') {
+          color = '#ffffff'; // catchlight
+        }
+        put(cx, cy, { color, base: pet.cover, kind });
       } else if (ch === 'M') {
-        color = state.mouth === 'open' ? pet.lineColor : pet.cover;
+        if (!mouthAnchor) mouthAnchor = { x: cx, y: cy };
+        const open = state.mouth === 'open';
+        put(cx, cy, {
+          color: open ? pet.lineColor : pet.cover,
+          base: pet.cover,
+          kind: open ? 'eye' : 'body',
+        });
       } else {
-        color = pet.palette[ch];
+        const color = pet.palette[ch];
+        if (!color) throw new Error(`${pet.slug}: art uses "${ch}" which is not in its palette`);
+        put(cx, cy, { color, base: color, kind: flat.includes(ch) ? 'flat' : 'body' });
       }
-      frame.set(offX + x, offY + y, color);
     }
+  }
+
+  // Lighting: key light from the top-left.
+  const midY = offY + artH / 2;
+  const lit = grid.map((cell, i) => {
+    if (!cell || cell.kind !== 'body') return cell;
+    const x = i % CANVAS;
+    const y = Math.floor(i / CANVAS);
+    const r = ramp(cell.base);
+    let color = cell.color;
+    if (!at(x, y + 1)) color = r.lo;
+    else if (!at(x, y - 1)) color = r.hi;
+    else if (!at(x, y + 2)) color = r.mid;
+    else if (!at(x - 1, y) && y < midY) color = r.hi;
+    else if (!at(x + 1, y) && y >= midY) color = r.mid;
+    return { ...cell, color };
+  });
+
+  // Outline: every empty pixel touching the sprite takes the deep tone of
+  // its neighbour, which keeps the silhouette readable on any wallpaper.
+  for (let y = 0; y < CANVAS; y++) {
+    for (let x = 0; x < CANVAS; x++) {
+      if (grid[y * CANVAS + x]) continue;
+      const n = at(x, y - 1) ?? at(x - 1, y) ?? at(x + 1, y) ?? at(x, y + 1);
+      if (n) lit[y * CANVAS + x] = { color: ramp(n.base).out, base: n.base, kind: 'outline' };
+    }
+  }
+
+  // Ground shadow: shrinks while the pet is airborne.
+  const lift = Math.max(0, -dy);
+  const half = Math.max(2, Math.round(artW * 0.34) - lift);
+  const centre = Math.floor(CANVAS / 2) + (state.dx ?? 0);
+  for (let x = centre - half; x < centre + half; x++) {
+    if (!lit[31 * CANVAS + x]) frame.set(x, 31, SHADOW, 110);
+  }
+  for (let x = centre - half + 2; x < centre + half - 2; x++) {
+    if (x >= 0 && x < CANVAS && !lit[30 * CANVAS + x]) frame.set(x, 30, SHADOW, 70);
+  }
+
+  for (let i = 0; i < lit.length; i++) {
+    if (lit[i]) frame.set(i % CANVAS, Math.floor(i / CANVAS), lit[i].color);
+  }
+
+  // A tear rolling down from the outer eye.
+  if (state.tear != null && eyeAnchor) {
+    frame.set(eyeAnchor.x, eyeAnchor.y + 1 + state.tear, TEAR);
+    frame.set(eyeAnchor.x, eyeAnchor.y + 2 + state.tear, ramp(TEAR).lo);
+  }
+
+  // A cookie held under the mouth that loses a bite every couple of frames.
+  if (state.snack != null && mouthAnchor) {
+    const sx = mouthAnchor.x;
+    const sy = mouthAnchor.y + 2;
+    const shape = [
+      ['.oo.', 'occo', 'oooo', '.oo.'],
+      ['.oo.', 'occ.', 'ooo.', '.oo.'],
+      ['.o..', 'oc..', 'oo..', '....'],
+      ['....', 'o...', '....', '....'],
+    ][state.snack];
+    shape.forEach((row, yy) =>
+      [...row].forEach((ch, xx) => {
+        if (ch === '.') return;
+        const color = ch === 'c' ? SNACK.chip : yy === 0 && xx < 2 ? SNACK.glint : SNACK.crust;
+        frame.set(sx - 1 + xx, sy + yy, color);
+      })
+    );
   }
 
   for (const [x, y, hex] of state.extras ?? []) {
@@ -187,7 +373,7 @@ function buildAnimations(pet) {
     frames: [1, 2, 2, 1].map((dy, i) => ({
       dy,
       eyes: 'sad',
-      extras: i === 1 || i === 2 ? [[pet.tearX, pet.tearY + i, '#7fd8ff']] : [],
+      tear: i === 1 || i === 2 ? i - 1 : null,
     })),
   };
   anims.hungry = {
@@ -198,16 +384,9 @@ function buildAnimations(pet) {
     frameRate: 7,
     frames: [0, 1, 2, 3, 4, 5].map((i) => ({
       dy: i % 2,
-      eyes: 'open',
+      eyes: i === 3 ? 'closed' : 'open',
       mouth: i % 2 === 0 ? 'open' : 'closed',
-      extras:
-        i < 4
-          ? [
-              [15, 29 - (i % 2), '#ffb066'],
-              [16, 29 - (i % 2), '#ffb066'],
-              [15, 30, '#e08840'],
-            ]
-          : [],
+      snack: i < 4 ? i : null,
     })),
   };
   anims.talk = {
@@ -251,30 +430,32 @@ const PETS = [
     new: false,
     free: true,
     defaultUnlocked: true,
-    cover: '#bfa8ff',
-    lineColor: '#2b1b4d',
-    eyeColor: '#2b1b4d',
-    tearX: 10,
-    tearY: 20,
+    cover: '#c3afff',
+    lineColor: '#22163f',
+    eyeColor: '#22163f',
     particle: 'spark',
     particleColors: ['#9d8cff', '#4fd8ff', '#ffd166'],
     effects: { glowColor: '#4fd8ff', idleFloatAmount: 4, idleFloatSpeed: 1.4 },
-    palette: { p: '#bfa8ff', l: '#e0d4ff', d: '#8f7ae0', b: '#ff9ad5' },
+    palette: { p: '#c3afff', c: '#5ef2e6', b: '#ff8fc8' },
+    flat: 'cb',
     art: [
-      '......pppppppppp......',
-      '....pppppppppppppp....',
-      '...ppllpppppppppppp...',
-      '..pplppppppppppppppp..',
-      '..pppppppppppppppppp..',
-      '..ppEEppppppppppEEpp..',
-      '..ppEEppppppppppEEpp..',
-      '..pppppppppppppppppp..',
-      '..pppppppppMMppppppp..',
-      '..ppbbppppppppppbbpp..',
-      '..pppppppppppppppppp..',
-      '..pppppppppppppppppp..',
-      '..ppp.pppp.ppp.ppp.p..',
-      '..pp...pp...pp...pp...',
+      '...........c........',
+      '..........cc........',
+      '........pppcpp......',
+      '......pppppppppp....',
+      '.....pppppppppppp...',
+      '....pppppppppppppp..',
+      '...pppppppppppppppp.',
+      '...ppppEEppppEEpppp.',
+      '...ppppEEppppEEpppp.',
+      '...ppppEEppppEEpppp.',
+      '...pbbppppMMppppbbp.',
+      '..pppppppppppppppppp',
+      '...pppppppppppppppp.',
+      '...ppppppppppppppppp',
+      '....ppp.pppppp.ppppp',
+      '.....p...pppp...pppp',
+      '..................pp',
     ],
     dialogue: {
       greeting: ["I'm awake. What are we building today?", 'Boo! …Sorry, ghost habits.'],
@@ -300,30 +481,32 @@ const PETS = [
     new: false,
     free: true,
     defaultUnlocked: true,
-    cover: '#e8ecff',
-    lineColor: '#2a2a4a',
-    eyeColor: '#2a2a4a',
-    tearX: 11,
-    tearY: 22,
+    cover: '#eef0ff',
+    lineColor: '#262344',
+    eyeColor: '#262344',
     particle: 'pixel',
     particleColors: ['#7fa8ff', '#e8ecff', '#4fd8ff'],
     effects: { glowColor: '#7fa8ff', idleFloatAmount: 1, idleFloatSpeed: 2 },
-    palette: { p: '#e8ecff', d: '#9aa8e0', n: '#ff9ad5', l: '#ffffff' },
+    palette: { w: '#eef0ff', i: '#ffb3d6', a: '#5ef2e6', n: '#ff7fae', b: '#ffc2dc' },
+    flat: 'ianb',
     art: [
-      '....dd........dd....',
-      '...dppd......dppd...',
-      '...dppd......dppd...',
-      '...dppd......dppd...',
-      '....dpd......dpd....',
-      '....pppppppppppp....',
-      '...pppppppppppppp...',
-      '..pplppppppppppppp..',
-      '..ppEEppppppppEEpp..',
-      '..ppEEppppppppEEpp..',
-      '..ppppppnnpppppppp..',
-      '..pppppppMMppppppp..',
-      '...pppppppppppppp...',
-      '..pppp..pppp..ppp...',
+      '.....aa.............',
+      '....wwww......wwww..',
+      '....wiiw....wwwiiw..',
+      '....wiiw...wwiiww...',
+      '....wiiw..wwiww.....',
+      '....wwww.wwww.......',
+      '...wwwwwwwwwwwww....',
+      '..wwwwwwwwwwwwwwww..',
+      '..wwwEEwwwwwwEEwww..',
+      '..wwwEEwwwwwwEEwww..',
+      '..wbbwwwwnnwwwwbbw..',
+      '..wwwwwwwMMwwwwwww..',
+      '...wwwwwwwwwwwwww...',
+      '..wwwwwwwwwwwwwwwww.',
+      '..wwwwwwwwwwwwwwwwww',
+      '...wwwwwwwwwwwwwwww.',
+      '...www..wwww..www...',
     ],
     dialogue: {
       greeting: ['*ears perk up* New packets incoming!', 'Hop hop! Ready to build?'],
@@ -349,11 +532,9 @@ const PETS = [
     new: false,
     free: true,
     defaultUnlocked: false,
-    cover: '#23233a',
-    lineColor: '#4fd8ff',
-    eyeColor: '#4fd8ff',
-    tearX: 10,
-    tearY: 20,
+    cover: '#2c2944',
+    lineColor: '#5ef2e6',
+    eyeColor: '#5ef2e6',
     particle: 'pixel',
     particleColors: ['#4fd8ff', '#23233a', '#8fa0e0'],
     effects: {
@@ -362,20 +543,25 @@ const PETS = [
       idleFloatAmount: 1,
       idleFloatSpeed: 1,
     },
-    palette: { d: '#23233a', k: '#15152a', w: '#4fd8ff', n: '#ff9ad5' },
+    palette: { d: '#2c2944', k: '#ff8fc8', r: '#ff5a7a', y: '#ffd166' },
+    flat: 'kry',
     art: [
-      '..d..............d....',
-      '..dd............dd....',
-      '..dkd..........dkd....',
-      '..dddddddddddddddd....',
-      '..dddddddddddddddd....',
-      '..ddEEddddddddEEdd....',
-      '..ddEEddddddddEEdd....',
-      '..ddddddddnnpddddd....',
-      '..dddddddMMddddddd....',
-      '..dddddddddddddddd.dd.',
-      '..dddddddddddddddddd..',
-      '..ddd..dddd..ddd......',
+      '..d.........d.......',
+      '..dd.......dd.......',
+      '..dkd.....dkd.......',
+      '..dkdd...ddkd.......',
+      '..ddddddddddd.......',
+      '.ddddddddddddd......',
+      '.ddEEddddddEEdd.....',
+      '.ddEEddddddEEdd.....',
+      '.dddddddkdddddd.....',
+      '..ddddddMddddd....dd',
+      '...ddrrryrrrdd.....d',
+      '..dddddddddddd....dd',
+      '..ddddddddddddd..dd.',
+      '..dddddddddddddddd..',
+      '..ddddddddddddddd...',
+      '..dddd.ddddd.dddd...',
     ],
     dialogue: {
       greeting: ['…oh. You’re here. Acceptable.', '*stares meaningfully*'],
@@ -401,28 +587,30 @@ const PETS = [
     new: false,
     free: true,
     defaultUnlocked: true,
-    cover: '#e0b98a',
-    lineColor: '#3a2a1a',
-    eyeColor: '#3a2a1a',
-    tearX: 10,
-    tearY: 21,
+    cover: '#e8c08e',
+    lineColor: '#2b1a12',
+    eyeColor: '#2b1a12',
     particle: 'star',
     particleColors: ['#ffd166', '#e0b98a', '#4fd8ff'],
     effects: { glowColor: '#ffd166', idleFloatAmount: 1, idleFloatSpeed: 2.2 },
-    palette: { p: '#e0b98a', b: '#a87848', n: '#3a2a1a', l: '#f4d8b0' },
+    palette: { p: '#e8c08e', b: '#9a6a3e', s: '#c8925a', n: '#2b1a12', t: '#ff7f9a', c: '#5ef2e6' },
+    flat: 'ntc',
     art: [
-      '..bb..............bb..',
-      '.bbbb............bbbb.',
-      '.bbppppppppppppppppbb.',
-      '..pppppppppppppppp....',
-      '..pplppppppppppppp....',
-      '..ppEEppppppppEEpp....',
-      '..ppEEppppppppEEpp....',
-      '..ppppppppnnpppppp....',
-      '..pppppppMMMppppppp...',
-      '..pppppppppppppppp.b..',
-      '...ppppppppppppppp.bb.',
-      '..ppp..pppp..ppp......',
+      '....pppppppppppp....',
+      '..bppppppppppppppb..',
+      '.bbppppppppppppppbb.',
+      '.bbpssEEppppppEEpbb.',
+      '.bbpssEEppppppEEpbb.',
+      '.bbpsssppppppppppbb.',
+      '.bb.pppppnnppppp.bb.',
+      '.b..ppppMMMMpppp..b.',
+      '.....pppptttppp.....',
+      '....cccccccccccc....',
+      '...ppppcppppppppp.b.',
+      '..ppppppppppppppppbb',
+      '..ppppppppppppppppb.',
+      '..pppppppppppppppp..',
+      '..ppp..pppppp..ppp..',
     ],
     dialogue: {
       greeting: ['*excited tail wag* You’re back!', 'Woof! 0ms response time!'],
@@ -448,27 +636,38 @@ const PETS = [
     new: true,
     free: true,
     defaultUnlocked: true,
-    cover: '#f0a050',
-    lineColor: '#2a2a3a',
-    eyeColor: '#20e0a0',
-    tearX: 11,
-    tearY: 20,
+    cover: '#1d2a3a',
+    lineColor: '#5cf2a0',
+    eyeColor: '#5cf2a0',
     particle: 'pixel',
     particleColors: ['#20e0a0', '#f0a050', '#4fd8ff'],
     effects: { glowColor: '#20e0a0', idleFloatAmount: 0, idleFloatSpeed: 1 },
-    palette: { o: '#f0a050', a: '#c0c8d8', g: '#20e0a0', t: '#3a3a4a', r: '#ff6b6b' },
+    palette: {
+      o: '#f0a050',
+      a: '#c4cad8',
+      g: '#5cf2a0',
+      r: '#ff6b6b',
+      t: '#3a3a4a',
+      l: '#ffe08a',
+      S: '#1d2a3a',
+    },
+    flat: 'Sgrl',
     art: [
-      '.........aa.........',
-      '.........aa.........',
-      '......aaaaaaaa......',
-      '....oooooooooooo....',
+      '.........l..........',
+      '.........a..........',
+      '.......aaaaa........',
       '...oooooooooooooo...',
-      '...ooEEooooooEEoo...',
-      '...ooEEooooooEEoo...',
+      '..oooooooooooooooo..',
+      '..ooSSSSSSSSSSSSoo..',
+      '..ooSSEESSSSEESSoo..',
+      '..ooSSEESSSSEESSoo..',
+      '..ooSSSSSMMSSSSSoo..',
+      '..ooSSSSSSSSSSSSoo..',
+      '..oooooooooooooooo..',
       '...oooooooooooooo...',
-      '...oooooMMMMooooo...',
-      '...oooooooooooooo...',
-      '...og.or.og.or.oo...',
+      '.a..aaaaaaaaaaaa..a.',
+      '.aa.agaraaaagara.aa.',
+      '..a.aaaaaaaaaaaa.a..',
       '....tttttttttttt....',
       '...tt.tt.tt.tt.tt...',
     ],
@@ -499,27 +698,30 @@ const PETS = [
     new: true,
     free: true,
     defaultUnlocked: false,
-    cover: '#66e08a',
-    lineColor: '#1a3a2a',
-    eyeColor: '#1a3a2a',
-    tearX: 11,
-    tearY: 21,
+    cover: '#6ee68f',
+    lineColor: '#173a26',
+    eyeColor: '#173a26',
     particle: 'pixel',
     particleColors: ['#66e08a', '#e066d8', '#4fd8ff', '#ffd166'],
     effects: { glowColor: '#66e08a', idleFloatAmount: 2, idleFloatSpeed: 2.4, glitch: true },
-    palette: { g: '#66e08a', m: '#e066d8', c: '#4fd8ff', d: '#3aa860' },
+    palette: { g: '#6ee68f', m: '#e066d8', c: '#4fd8ff' },
+    flat: 'mc',
     art: [
-      '......gggggggg......',
-      '....gggggggggggg....',
-      '...gggmggggggcggg...',
+      '.........m..........',
+      '.......gggg.........',
+      '.....gggggggg.......',
+      '....gggggggggggc....',
+      '...gggggggggggggg...',
       '..gggggggggggggggg..',
-      '..ggEEggggggggEEgg..',
-      '..ggEEggggggggEEgg..',
-      '.gggggggmggggggggg..',
-      '.ggggggggMMggggggm..',
-      '.ggcggggggggggggggg.',
-      '.ggggggggggggdggggg.',
+      '..gggEEggggggEEggg..',
+      '.cgggEEggggggEEgggm.',
+      '..ggggggggMMgggggg..',
+      '.gggggggggggggggggg.',
+      '.ggggggggggggggggggm',
+      '.gggggggggggggggggg.',
       '..gggggggggggggggg..',
+      '..ggg.gggg..gggggg..',
+      '...g...gg....g..g...',
     ],
     dialogue: {
       greeting: ['blorp! h̸e̷l̶l̷o̴ friend!', '*wobbles in greeting*'],
@@ -546,10 +748,8 @@ const PETS = [
     free: true,
     defaultUnlocked: false,
     cover: '#f08a50',
-    lineColor: '#4a1a10',
-    eyeColor: '#4a1a10',
-    tearX: 10,
-    tearY: 20,
+    lineColor: '#3e140b',
+    eyeColor: '#3e140b',
     particle: 'spark',
     particleColors: ['#ffd166', '#ff8a50', '#ff5a3a'],
     effects: {
@@ -558,20 +758,24 @@ const PETS = [
       idleFloatSpeed: 1.8,
       ambientParticle: 'spark',
     },
-    palette: { f: '#f08a50', d: '#c05a30', w: '#ffe8d0', y: '#ffd166', n: '#4a1a10' },
+    palette: { f: '#f08a50', d: '#5a2414', w: '#fff0dc', y: '#ffd166', r: '#ff5a3a', k: '#2b0f08' },
+    flat: 'yrk',
     art: [
-      '...ff..........ff.....',
-      '..fddf........fddf....',
-      '..ffff........ffff....',
-      '...ffffffffffffff.....',
-      '..ffffffffffffffff....',
-      '..ffEEffffffffEEff....',
-      '..ffEEffffffffEEff....',
-      '..fwwffffffffffwwf....',
-      '..ffffffffnnffffff....',
-      '..fffffffMMfffffff..yy',
-      '...ffffffffffffff..yf.',
-      '..fff..ffff..fff..ff..',
+      '..d..........d..........',
+      '..dd........dd..........',
+      '..dfd......dfd..........',
+      '..ffff....ffff.......y..',
+      '..ffffffffffff......yy..',
+      '.ffffffffffffff....yry..',
+      '.ffEEffffffEEff...yrry..',
+      '.ffEEffffffEEff..yrrry..',
+      '.wwwwffffffwwww..yrrry..',
+      '..wwwwwkkwwwww...rrrf...',
+      '...wwwwMMwwww...rrff....',
+      '..ffffwwwwwwfff.fff.....',
+      '..fffffwwwwfffffff......',
+      '..ffffffffffffff........',
+      '..ffd.ffffff.dff........',
     ],
     dialogue: {
       greeting: ['*tail flame flickers brightly* Hello!', 'The hearth is lit. Let’s create.'],
@@ -598,10 +802,8 @@ const PETS = [
     free: true,
     defaultUnlocked: false,
     cover: '#7ac06a',
-    lineColor: '#2a3a1a',
-    eyeColor: '#2a3a1a',
-    tearX: 11,
-    tearY: 21,
+    lineColor: '#1f3518',
+    eyeColor: '#1f3518',
     particle: 'leaf',
     particleColors: ['#9ae07a', '#5a9a4a', '#c8e8a0'],
     effects: {
@@ -610,21 +812,23 @@ const PETS = [
       idleFloatSpeed: 0.9,
       ambientParticle: 'leaf',
     },
-    palette: { m: '#7ac06a', D: '#4a8a3a', s: '#9ae07a', t: '#8a6a4a' },
+    palette: { m: '#7ac06a', D: '#4f9440', s: '#a8ec7e', t: '#8a6a4a', f: '#ffd0e8', y: '#ffd166' },
+    flat: 'fy',
     art: [
-      '.........ss.........',
-      '........ss.s........',
-      '.........t..........',
-      '......mmmmmmmm......',
-      '....mmmmmmmmmmmm....',
-      '...mmDmmmmmmmDmmm...',
-      '..mmmmmmmmmmmmmmmm..',
-      '..mmEEmmmmmmmmEEmm..',
-      '..mmEEmmmmmmmmEEmm..',
-      '..mmmmmmMMMMmmmmmm..',
-      '..mDmmmmmmmmmmmDmm..',
-      '...mmmmmmmmmmmmmm...',
-      '....mm..mmmm..mm....',
+      '........ss..........',
+      '.......ssss.ff......',
+      '........tt.fyf......',
+      '........t...f.......',
+      '.....mmmmmmmmmm.....',
+      '....mmDmmmmmmDmmm...',
+      '...mmmmmmmmmmmmmmm..',
+      '..mmDmmmmmmmmmmmDmm.',
+      '..mmmmEEmmmmmEEmmmm.',
+      '..mmmmEEmmmmmEEmmmm.',
+      '..mmmmmmmMMMmmmmmmm.',
+      '..mDmmmmmmmmmmmmDmm.',
+      '...mmmmmmmmmmmmmmm..',
+      '....mm..mmmmm..mm...',
     ],
     dialogue: {
       greeting: ['*rustles softly* …hello.', 'The forest says good day.'],
@@ -650,11 +854,9 @@ const PETS = [
     new: true,
     free: true,
     defaultUnlocked: false,
-    cover: '#d8d0f0',
+    cover: '#efe6c8',
     lineColor: '#3a3050',
     eyeColor: '#3a3050',
-    tearX: 12,
-    tearY: 19,
     particle: 'star',
     particleColors: ['#e8e0ff', '#b8a8ff', '#4fd8ff'],
     effects: {
@@ -663,19 +865,22 @@ const PETS = [
       idleFloatSpeed: 1.1,
       ambientParticle: 'star',
     },
-    palette: { w: '#d8d0f0', v: '#a898d8', p: '#8878b8', l: '#f4f0ff', a: '#3a3050' },
+    palette: { w: '#d8d0f0', v: '#8f7fd0', p: '#efe6c8', c: '#ffffff', a: '#6b5a8f' },
+    flat: 'va',
     art: [
-      '...a..............a...',
       '....a............a....',
-      '.wwww.w........w.wwww.',
-      'wwwwwww.pppppp.wwwwwww',
-      'wwlwwwwwpppppp wwwwlww',
-      'wwwwwwwppEEpppwwwwwwww',
-      'wwvwwwwppEEpppwwwwvwww',
-      '.wwwwwwppMMppp wwwwww.',
-      '.wvwwww.pppppp.wwwwvw.',
-      '..wwww..pppppp..wwww..',
-      '...ww....pppp....ww...',
+      '.....a..........a.....',
+      '......a........a......',
+      '.wwww..a.pppp.a..wwww.',
+      'wwwwww..pppppp..wwwwww',
+      'wwvvwwwpppppppppwwvvww',
+      'wvvvvwwppEEppEEppwvvvw',
+      'wwvvwwwppEEppEEppwwvvw',
+      'wwwwwwwppppMMppppwwwww',
+      '.wwwwwwcccccccccwwwww.',
+      '..wwww.ccppppcc.wwww..',
+      '...wvw..pppppp..wvw...',
+      '....ww...pppp...ww....',
       '..........pp..........',
     ],
     dialogue: {
@@ -703,27 +908,25 @@ const PETS = [
     free: true,
     defaultUnlocked: false,
     cover: '#5ad0c8',
-    lineColor: '#103a3a',
-    eyeColor: '#103a3a',
-    tearX: 12,
-    tearY: 18,
+    lineColor: '#0f3434',
+    eyeColor: '#0f3434',
     particle: 'star',
     particleColors: ['#5ad0c8', '#ffd166', '#e8e0ff'],
     effects: { glowColor: '#5ad0c8', idleFloatAmount: 4, idleFloatSpeed: 1.6 },
-    palette: { o: '#5ad0c8', l: '#a8f0e8', r: '#e8b866', d: '#38a098' },
+    palette: { o: '#5ad0c8', r: '#e8b866', l: '#e6fffb' },
+    flat: 'rl',
     art: [
       '.......oooooo.......',
       '.....oolloooooo.....',
       '....oolooooooooo....',
-      '...ooloooooooooooo..',
-      'rr.ooooooooooooo.rr.',
-      '.rrrrrrrrrrrrrrrrr..',
       '...oooooooooooooo...',
       '...ooEEooooooEEoo...',
-      '...ooEEooooooEEoo...',
-      '....ooooMMMooooo....',
+      'rr.ooEEooooooEEoo.rr',
+      '.rrrrrrrrrrrrrrrrrr.',
+      '...ooooooMMoooooo...',
+      '....oooooooooooo....',
       '.....oooooooooo.....',
-      '.......odddoo.......',
+      '.......oooooo.......',
     ],
     dialogue: {
       greeting: ['*descends from orbit* Greetings, surface friend!', 'Orbital check-in: hello!'],
@@ -753,10 +956,8 @@ const PETS = [
     free: true,
     defaultUnlocked: false,
     cover: '#a8d8f0',
-    lineColor: '#1a3a5a',
-    eyeColor: '#1a3a5a',
-    tearX: 10,
-    tearY: 20,
+    lineColor: '#14304a',
+    eyeColor: '#14304a',
     particle: 'snow',
     particleColors: ['#e8f4ff', '#a8d8f0', '#4fd8ff'],
     effects: {
@@ -765,20 +966,25 @@ const PETS = [
       idleFloatSpeed: 1.2,
       ambientParticle: 'snow',
     },
-    palette: { i: '#a8d8f0', w: '#e8f4ff', d: '#6aa8d0', n: '#1a3a5a' },
+    palette: { i: '#a8d8f0', w: '#f2faff', c: '#6ff0ff', d: '#6aa8d0', n: '#14304a' },
+    flat: 'cn',
     art: [
-      '..ii..........ii....',
-      '.iiii........iiii...',
-      '.iiwiiiiiiiiiiwii...',
-      '..iiiiiiiiiiiiii....',
-      '..iiEEiiiiiiEEii....',
-      '..iiEEiiiiiiEEii....',
-      '..iiiiiiinniiiii....',
-      '..iiiwwMMMwwiiii....',
-      '..iiiiwiiiiwiiii....',
-      '..iiiiiiiiiiiiii..i.',
-      '...iiiiiiiiiiiii.ii.',
-      '..iii..iiii..iii....',
+      '.......c....c..........',
+      '..i...ccc..ccc...i.....',
+      '..ii...c....c...ii.....',
+      '..idi..........idi.....',
+      '..iiiiiiiiiiiiiiii.....',
+      '.iiiiiiiiiiiiiiiiii....',
+      '.iiiEEiiiiiiiiEEiii....',
+      '.iiiEEiiiiiiiiEEiii....',
+      '.iiiwwwwwiiwwwwwiii....',
+      '..iiwwwwnnnnwwwwii.....',
+      '...iwwwMMMMMMwwwi.....i',
+      '....wwwwwwwwwwww....iii',
+      '..iiiwwwwwwwwwwiii.iii.',
+      '..iiiiiwwwwwwiiiiiiii..',
+      '..iiiiiiiiiiiiiiiii....',
+      '..iid.iiiiiiiii.dii....',
     ],
     dialogue: {
       greeting: ['*breath fogs the screen slightly* Greetings.', 'The pack is assembled.'],
@@ -804,28 +1010,30 @@ const PETS = [
     new: true,
     free: true,
     defaultUnlocked: false,
-    cover: '#8a70b8',
+    cover: '#e2d6f5',
     lineColor: '#2a1a40',
     eyeColor: '#ffd166',
-    tearX: 10,
-    tearY: 19,
     particle: 'spark',
     particleColors: ['#ffd166', '#b8a8ff', '#4fd8ff'],
     effects: { glowColor: '#b8a8ff', idleFloatAmount: 2, idleFloatSpeed: 1.0 },
-    palette: { h: '#8a70b8', w: '#6a5498', f: '#d8c8f0', b: '#ffb066', r: '#ffd166' },
+    palette: { h: '#8a70b8', f: '#e2d6f5', b: '#ffb066', r: '#ffd166', w: '#6a5498' },
+    flat: 'rb',
     art: [
-      '...hh..........hh.....',
-      '..hhhhhhhhhhhhhhhh....',
-      '..hffEEffhhffEEffh....',
-      '..hffEEffhhffEEffh....',
-      '..hhffffhbbhffffhh....',
-      '..whhhhhhbbhhhhhhw....',
-      '..whhrhhhhhhhhrhhw....',
-      '..whhhhhhMMhhhhhhw....',
-      '..whhhhrhhhhhrhhhw....',
-      '..wwhhhhhhhhhhhhww....',
-      '...hhhhhhhhhhhhhh.....',
-      '....bb..bb..bb........',
+      '..hh..............hh..',
+      '..hhh............hhh..',
+      '...hhhhhhhhhhhhhhhh...',
+      '..hhffffffhhffffffhh..',
+      '..hfffEEfffffEEffffh..',
+      '..hfffEEfffffEEffffh..',
+      '..hhfffffhbbhfffffhh..',
+      '..whhhhhhhbbhhhhhhhw..',
+      '..wwhhhhhhMMhhhhhhww..',
+      '..wwhhhhhhrrhhhhhhww..',
+      '..wwhhhhhrhhrhhhhhww..',
+      '..wwhhhhhhrrhhhhhhww..',
+      '...wwhhhhhhhhhhhhww...',
+      '....hhhhhhhhhhhhhh....',
+      '......bb......bb......',
     ],
     dialogue: {
       greeting: [
