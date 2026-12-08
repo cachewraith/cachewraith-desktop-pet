@@ -15,20 +15,41 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-opener = "2"
-tauri-plugin-sql = { version = "2", features = ["sqlite"] }
 tauri-plugin-store = "2"
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", features = ["json"] }
-keyring = { version = "3", features = ["windows-native"] }
+# Local storage: the Rust side owns the SQLite database (see src/db).
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "derive"] }
+tokio = { version = "1", features = ["sync"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+# In-app "Update & restart": signed releases from GitHub (see release.yml).
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 tauri-plugin-global-shortcut = "2"
 # Keyboard-activity polling for the "pet types along" reaction. Only
 # whether keys are down is read; key identities are never stored or sent.
 device_query = "2"
+
+# API-key storage in the OS keystore. Without a platform feature keyring
+# silently falls back to an in-memory mock, so every target must pick one.
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+# Secret Service over D-Bus (GNOME Keyring, KWallet, KeePassXC); needs the
+# libdbus development package at build time.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [profile.release]
 codegen-units = 1

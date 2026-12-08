@@ -1,7 +1,7 @@
 /**
  * AI service boundary. All OpenAI traffic happens on the Rust side
- * (`src-tauri/src/ai.rs`); the API key is kept in the Windows Credential
- * Manager and never enters the frontend, preferences or SQLite.
+ * (`src-tauri/src/ai.rs`); the API key is kept in the OS keystore (Windows
+ * Credential Manager, macOS Keychain or Linux Secret Service) and never enters the frontend, preferences or SQLite.
  */
 import { invoke } from '@tauri-apps/api/core';
 

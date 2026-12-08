@@ -35,14 +35,7 @@ export function matchesSearch(pet: LibraryPet, search: string): boolean {
   const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (terms.length === 0) return true;
   const m = pet.manifest;
-  const haystack = [
-    m.name,
-    m.description,
-    m.category,
-    m.rarity,
-    m.personality,
-    ...m.tags,
-  ]
+  const haystack = [m.name, m.description, m.category, m.rarity, m.personality, ...m.tags]
     .join(' ')
     .toLowerCase();
   // Every term must appear somewhere, so "rare fox" finds a rare fox even

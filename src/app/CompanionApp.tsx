@@ -10,6 +10,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useMachine } from '@xstate/react';
 
 import { PetCanvas } from '../components/pet/PetCanvas';
+import { CommandMenu } from '../components/pet/PetMenu';
 import { PixelLaptop } from '../components/pet/PixelLaptop';
 import { SpeechBubble } from '../components/pet/SpeechBubble';
 import { petMachine } from '../features/pet/pet.machine';
@@ -26,11 +27,7 @@ import {
   stopSnoreSound,
   syncSoundFromPreferences,
 } from '../services/sound/sound';
-import {
-  getPreference,
-  PET_SIZE_SCALES,
-  type PetSizeName,
-} from '../services/storage/preferences';
+import { getPreference, PET_SIZE_SCALES, type PetSizeName } from '../services/storage/preferences';
 import {
   companionFallbackOffsetX,
   getCompanionPosition,
@@ -50,6 +47,7 @@ const TYPING_STOP_DELAY_MS = 2_000;
 
 /** Compact right-click menu for a companion pet; mirrors PetMenu's markup. */
 function CompanionMenu({
+  name,
   sleeping,
   onPet,
   onSlap,
@@ -57,6 +55,7 @@ function CompanionMenu({
   onDismiss,
   onClose,
 }: {
+  name: string;
   sleeping: boolean;
   onPet: () => void;
   onSlap: () => void;
@@ -64,26 +63,20 @@ function CompanionMenu({
   onDismiss: () => void;
   onClose: () => void;
 }) {
-  const item = (label: string, action: () => void) => (
-    <button
-      type="button"
-      className="pet-menu-item"
-      onClick={() => {
-        action();
-        onClose();
-      }}
-    >
-      {label}
-    </button>
-  );
-
   return (
-    <div className="pet-menu" role="menu" aria-label="Companion interactions">
-      {item('💜 Pet', onPet)}
-      {item('👋 Slap', onSlap)}
-      {item(sleeping ? '☀️ Wake up' : '🌙 Sleep', onToggleSleep)}
-      {item('✖ Dismiss', onDismiss)}
-    </div>
+    <CommandMenu
+      title={name}
+      label="Companion interactions"
+      onClose={onClose}
+      commands={[
+        { label: 'Pet', icon: 'heart', action: onPet },
+        { label: 'Slap', icon: 'pow', action: onSlap },
+        sleeping
+          ? { label: 'Wake up', icon: 'sun', action: onToggleSleep }
+          : { label: 'Sleep', icon: 'moon', action: onToggleSleep },
+        { label: 'Dismiss', icon: 'close', action: onDismiss, tone: 'danger' },
+      ]}
+    />
   );
 }
 
@@ -342,6 +335,7 @@ export default function CompanionApp({ petId }: { petId: string }) {
 
       {menuOpen && (
         <CompanionMenu
+          name={name}
           sleeping={petState === 'sleeping'}
           onPet={petThePet}
           onSlap={slap}

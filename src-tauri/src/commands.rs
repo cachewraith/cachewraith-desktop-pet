@@ -26,6 +26,12 @@ pub fn apply_saved_position(
     Ok(pos)
 }
 
+/// Begin dragging the window that invoked the command (pet or companion).
+#[tauri::command]
+pub fn start_window_drag(window: WebviewWindow) -> Result<(), String> {
+    crate::drag::start(window)
+}
+
 #[tauri::command]
 pub fn reset_pet_position(app: AppHandle) -> Result<WindowPos, String> {
     positioning::reset_to_corner(&app)

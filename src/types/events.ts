@@ -18,6 +18,8 @@ export const AppEvents = {
   companionsChanged: 'cachewraith://companions-changed',
   petSizeChanged: 'cachewraith://pet-size-changed',
   soundVolumeChanged: 'cachewraith://sound-volume-changed',
+  /** JS-to-JS only: the theme preference changed (payload: ThemeName). */
+  themeChanged: 'cachewraith://theme-changed',
   /** Emitted by Rust while the user is typing anywhere (activity only, no keys). */
   userTyping: 'cachewraith://user-typing',
 } as const;

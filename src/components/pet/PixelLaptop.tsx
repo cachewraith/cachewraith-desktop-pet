@@ -21,23 +21,23 @@ export function PixelLaptop({ reducedMotion }: { reducedMotion: boolean }) {
       >
         {/* Screen light spilling over the top and sides of the lid,
             flickering as "text" appears on the far side. */}
-        <rect x="5" y="0" width="22" height="1" fill="#9fe8ff" className="px-glow" />
-        <rect x="4" y="1" width="1" height="14" fill="#9fe8ff" opacity="0.5" className="px-glow" />
-        <rect x="27" y="1" width="1" height="14" fill="#9fe8ff" opacity="0.5" className="px-glow" />
+        <rect x="5" y="0" width="22" height="1" fill="#5ef2e6" className="px-glow" />
+        <rect x="4" y="1" width="1" height="14" fill="#5ef2e6" opacity="0.5" className="px-glow" />
+        <rect x="27" y="1" width="1" height="14" fill="#5ef2e6" opacity="0.5" className="px-glow" />
 
         {/* Back of the lid */}
-        <rect x="5" y="1" width="22" height="15" fill="#454b6e" />
-        <rect x="6" y="2" width="20" height="13" fill="#3a3f61" />
+        <rect x="5" y="1" width="22" height="15" fill="#3d3360" />
+        <rect x="6" y="2" width="20" height="13" fill="#2e2650" />
 
         {/* Little ghost logo on the lid, pulsing with the glow */}
-        <rect x="14" y="6" width="4" height="3" fill="#bfa8ff" className="px-logo" />
-        <rect x="14" y="9" width="1" height="1" fill="#bfa8ff" className="px-logo" />
-        <rect x="16" y="9" width="1" height="1" fill="#bfa8ff" className="px-logo" />
+        <rect x="14" y="6" width="4" height="3" fill="#c3afff" className="px-logo" />
+        <rect x="14" y="9" width="1" height="1" fill="#c3afff" className="px-logo" />
+        <rect x="16" y="9" width="1" height="1" fill="#c3afff" className="px-logo" />
 
         {/* Keyboard deck sticking out past the lid toward the pet */}
-        <rect x="2" y="16" width="28" height="4" fill="#454b6e" />
-        <rect x="2" y="16" width="28" height="1" fill="#5a6188" />
-        <rect x="2" y="20" width="28" height="1" fill="#23284a" />
+        <rect x="2" y="16" width="28" height="4" fill="#3d3360" />
+        <rect x="2" y="16" width="28" height="1" fill="#5a4b8c" />
+        <rect x="2" y="20" width="28" height="1" fill="#1a1430" />
       </svg>
     </div>
   );

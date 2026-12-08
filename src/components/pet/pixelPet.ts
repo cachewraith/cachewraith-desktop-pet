@@ -27,6 +27,9 @@ import { GhostPet } from './ghost';
 
 interface Particle {
   sprite: Graphics;
+  /** Unsnapped position; the sprite itself is snapped to the art grid. */
+  x: number;
+  y: number;
   vx: number;
   vy: number;
   sway: number;
@@ -35,6 +38,9 @@ interface Particle {
 }
 
 const WALK_RANGE = 55;
+/** One sprite pixel on screen (sprites are drawn at scale 5). */
+const ART_PX = 5;
+const snap = (value: number) => Math.round(value / ART_PX) * ART_PX;
 
 export class PixelPetController extends Container {
   private readonly homeX: number;
@@ -168,8 +174,20 @@ export class PixelPetController extends Container {
     const color = this.manifest?.effects?.glowColor;
     if (!color) return;
     const tint = Number.parseInt(color.replace('#', ''), 16);
-    this.glow.circle(0, -70, 90).fill({ color: tint, alpha: 0.07 });
-    this.glow.circle(0, -75, 62).fill({ color: tint, alpha: 0.09 });
+    // A stepped, grid-aligned aura instead of a soft gradient so the glow
+    // reads as part of the pixel art rather than a blur behind it.
+    const cx = 0;
+    const cy = -75;
+    for (const [radius, alpha] of [
+      [85, 0.06],
+      [60, 0.08],
+    ] as const) {
+      for (let y = -radius; y < radius; y += ART_PX) {
+        const half = snap(Math.sqrt(Math.max(0, radius * radius - (y + ART_PX / 2) ** 2)));
+        if (half <= 0) continue;
+        this.glow.rect(cx - half, cy + y, half * 2, ART_PX).fill({ color: tint, alpha });
+      }
+    }
   }
 
   setPetState(state: PetStateName): void {
@@ -226,9 +244,15 @@ export class PixelPetController extends Container {
   private spawnParticle(kind: ParticleKind, x: number, y: number, index: number): void {
     const g = new Graphics();
     const color = this.particleColor(index);
-    const size = kind === 'star' || kind === 'spark' ? 4 : 3;
-    g.rect(-size / 2, -size / 2, size, size).fill({ color, alpha: 0.95 });
-    g.position.set(x, y);
+    const p = ART_PX;
+    if (kind === 'star') {
+      // Four-point pixel twinkle.
+      g.rect(-p / 2, -p * 1.5, p, p * 3).fill({ color });
+      g.rect(-p * 1.5, -p / 2, p * 3, p).fill({ color });
+    } else {
+      g.rect(-p / 2, -p / 2, p, p).fill({ color });
+    }
+    g.position.set(snap(x), snap(y));
     this.particleLayer.addChild(g);
 
     let vx = 0;
@@ -257,6 +281,8 @@ export class PixelPetController extends Container {
     }
     this.particles.push({
       sprite: g,
+      x,
+      y,
       vx,
       vy,
       sway,
@@ -345,9 +371,11 @@ export class PixelPetController extends Container {
       const p = this.particles[i];
       p.life += dt;
       if (p.sway === 0) p.vy += 90 * dt;
-      p.sprite.x += p.vx * dt + (p.sway ? Math.sin(p.life * 6) * p.sway * dt : 0);
-      p.sprite.y += p.vy * dt;
-      p.sprite.alpha = 1 - p.life / p.maxLife;
+      p.x += p.vx * dt + (p.sway ? Math.sin(p.life * 6) * p.sway * dt : 0);
+      p.y += p.vy * dt;
+      p.sprite.position.set(snap(p.x), snap(p.y));
+      // Fade in hard steps (like a palette swap), not a smooth ramp.
+      p.sprite.alpha = Math.ceil((1 - p.life / p.maxLife) * 3) / 3;
       if (p.life >= p.maxLife) {
         this.particleLayer.removeChild(p.sprite);
         p.sprite.destroy();

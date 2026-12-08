@@ -1,8 +1,11 @@
 # CacheWraith 👻
 
-A lightweight animated AI desktop pet for Windows. CacheWraith is a small, friendly digital
-ghost that floats above your taskbar: it idles, walks, sleeps, eats, celebrates — and chats
-with you, either fully offline or powered by your own OpenAI API key.
+[![CI](https://github.com/cachewraith/cachewraith-desktop-pet/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/cachewraith/cachewraith-desktop-pet/actions/workflows/ci.yml)
+
+A lightweight animated pixel-art AI desktop pet for **Windows and Linux** (Arch, Omarchy,
+Ubuntu, Debian, Fedora). CacheWraith is a small, friendly digital ghost that floats above your
+windows: it idles, walks, sleeps, eats, celebrates — and chats with you, either fully offline or
+powered by your own OpenAI API key.
 
 ## Screenshots
 
@@ -18,49 +21,89 @@ with you, either fully offline or powered by your own OpenAI API key.
 - Drag the ghost anywhere; its position is remembered and restored (monitor-aware — if a saved
   position is off-screen after a monitor change, it snaps back to the primary monitor)
 - System tray with Show/Hide, Talk, Feed, autostart + mute toggles, Reset Position, About, Quit
-- Global shortcut **Ctrl+Shift+Space** toggles pet visibility
+- Global shortcut **Ctrl+Shift+Space** toggles pet visibility, plus a `cachewraith --toggle`
+  command for Wayland compositor keybinds
 - XState-driven behavior: idle, walking, sleeping, happy, sad, hungry, eating, talking,
   celebrating, dragging, hidden
-- PixiJS-rendered original ghost with blinking, floating, particles and reduced-motion support
+- Twelve pixel-art pets with shading, outlines and per-pet effects
 - Pet statistics (happiness, energy, hunger, XP, levels) persisted in SQLite
 - Compact chat panel with history; works fully offline with local fallback replies
-- Optional OpenAI integration (Responses API) — the key is stored in the
-  **Windows Credential Manager**, never in files, code or the database
+- Optional OpenAI integration (Responses API) — the key is stored in the OS keystore
+  (**Windows Credential Manager** or the Linux **Secret Service** keyring), never in files,
+  code or the database
 - Settings window: General, Pet, Pet Library, AI, Data (JSON export/import) and About
-- First-run onboarding, optional notifications, tiny generated sound effects
-- Start-with-Windows via the official Tauri autostart plugin
+- First-run onboarding, optional notifications, small sound effects
+- Start on login via the official Tauri autostart plugin
 
 ## Technology stack
 
 Tauri 2 · Rust · React 19 · TypeScript (strict) · Vite 7 · PixiJS 8 · XState 5 ·
-SQLite (tauri-plugin-sql) · tauri-plugin-store / autostart / notification / global-shortcut ·
-ESLint · Prettier · Vitest
+SQLite (sqlx, owned by the Rust side) · tauri-plugin-store / autostart / notification /
+global-shortcut / single-instance · ESLint · Prettier · Vitest
 
-## Prerequisites (Windows)
+## Install
+
+Download the installer for your system from the latest CI run (Actions → CI → artifacts) or a
+release:
+
+| System | Package | Install |
+| --- | --- | --- |
+| Windows 10/11 | `CacheWraith_*_x64-setup.exe` or `.msi` | run the installer |
+| Ubuntu 22.04+ / Debian 12+ | `CacheWraith_*_amd64.deb` | `sudo apt install ./CacheWraith_*_amd64.deb` |
+| Fedora | `CacheWraith-*.x86_64.rpm` | `sudo dnf install ./CacheWraith-*.x86_64.rpm` |
+| Arch / Omarchy | `packaging/arch/PKGBUILD` | `cd packaging/arch && makepkg -si` |
+| Any Linux | `CacheWraith_*_amd64.AppImage` | `chmod +x` it and run |
+
+Every merge to `master` install-tests the `.deb`, `.rpm` and Arch dependencies on Debian 12/13,
+Ubuntu 22.04/24.04, Fedora and Arch (see `.github/workflows/ci.yml`). Linux users on Wayland
+should read [Linux and Wayland](#linux-and-wayland).
+
+## Prerequisites for building
+
+All platforms: **Node.js ≥ 20** and **Rust stable** (<https://rustup.rs>).
+
+**Windows**
 
 | Tool | Install |
 | --- | --- |
-| Node.js ≥ 20 | <https://nodejs.org> |
 | Rust (stable MSVC) | `winget install Rustlang.Rustup` then `rustup default stable-x86_64-pc-windows-msvc` |
 | Microsoft C++ Build Tools | `winget install Microsoft.VisualStudio.2022.BuildTools` (select "Desktop development with C++") |
 | WebView2 Runtime | Preinstalled on Windows 10/11; otherwise `winget install Microsoft.EdgeWebView2Runtime` |
 
+**Linux** (WebKitGTK 4.1, tray, keyring and sound libraries)
+
+```bash
+# Arch / Omarchy
+sudo pacman -S --needed base-devel webkit2gtk-4.1 libayatana-appindicator librsvg dbus \
+  gst-plugins-base gst-plugins-good nodejs npm rustup
+
+# Ubuntu / Debian
+sudo apt install build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+  librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev \
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+
+# Fedora
+sudo dnf install webkit2gtk4.1-devel libayatana-appindicator-gtk3-devel librsvg2-devel \
+  openssl-devel dbus-devel gstreamer1-plugins-base gstreamer1-plugins-good \
+  @development-tools
+```
+
 ## Setup
 
-```powershell
+```bash
 npm install
 ```
 
 ## Development
 
-```powershell
+```bash
 npm run tauri dev      # run the desktop app with hot reload
 npm run dev            # frontend only (browser, limited functionality)
 ```
 
 Frontend checks:
 
-```powershell
+```bash
 npm run check          # format:check + lint + typecheck + tests
 npm run lint           # ESLint
 npm run lint:fix
@@ -72,22 +115,74 @@ npm test               # Vitest
 
 Rust checks (run inside `src-tauri/`):
 
-```powershell
+```bash
 cargo fmt
-cargo check
-cargo clippy -- -D warnings
+cargo clippy --all-targets -- -D warnings
+cargo test                          # unit + database tests
+cargo test -- --ignored keystore    # round-trips a secret through your real OS keystore
 ```
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every pull request into `master` and on every push to
+`master` (so each merge is checked again):
+
+| Job | When | What |
+| --- | --- | --- |
+| Frontend | PRs + master | Prettier, ESLint, `tsc`, Vitest, production build |
+| Rust (Ubuntu 22.04, Windows) | PRs + master | `cargo fmt --check`, clippy `-D warnings`, `cargo test` |
+| Installers | master | `.deb`, `.rpm`, AppImage, `.msi`, NSIS `.exe` as downloadable artifacts |
+| Install test | master | installs the packages on Debian 12/13, Ubuntu 22.04/24.04, Fedora and Arch, then checks shared libraries, `--version`, `--help` and the desktop entry |
+
+To block merges that fail, mark **Frontend** and both **Rust** jobs as required status checks
+under Settings → Branches → branch protection for `master`.
+
+## Updates
+
+Settings → General → **Updates** checks GitHub for a newer release and, with one click on
+**Update & restart**, downloads it, verifies its signature, installs it and restarts the app.
+Settings also checks quietly when it opens and shows an "Update" badge in the sidebar (turn
+this off with the "Check automatically" switch).
+
+| Installed from | In-app update |
+| --- | --- |
+| Windows `.exe` / `.msi` | yes |
+| AppImage | yes (replaced in place) |
+| `.deb` / `.rpm` | yes, through a graphical `pkexec` password prompt |
+| Arch PKGBUILD, source or `tauri dev` builds | no — update the way you installed (`makepkg -si`, `git pull`) |
+
+### Publishing a release (maintainers)
+
+Updates are signed with a private key that never leaves the maintainer's machine and GitHub
+secrets. The public half is in `src-tauri/tauri.conf.json` (`plugins.updater.pubkey`).
+
+1. One-time: add the key as repository secrets (from the repo directory):
+
+   ```bash
+   gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/cachewraith-desktop-pet.key
+   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < ~/.tauri/cachewraith-desktop-pet.key.password
+   ```
+
+   Back up both files: if the key or password is lost, existing installs can never receive
+   another update.
+
+2. Bump the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`,
+   merge, then push a tag: `git tag v0.4.0 && git push origin v0.4.0`.
+
+`.github/workflows/release.yml` then checks that the tag matches all three versions, builds and
+signs the Windows and Linux installers, attaches `latest.json` (the manifest the Update button
+reads), and publishes the release once every platform has uploaded.
 
 ## Production build
 
-```powershell
+```bash
 npm run tauri build
 ```
 
-Installers are written to `src-tauri/target/release/bundle/`:
-
-- NSIS installer: `bundle/nsis/CacheWraith_0.1.0_x64-setup.exe`
-- MSI installer: `bundle/msi/CacheWraith_0.1.0_x64_en-US.msi`
+Output lands in `src-tauri/target/release/bundle/`: `nsis/` and `msi/` on Windows; `deb/`,
+`rpm/` and `appimage/` on Linux. Local builds are unsigned; to produce signed updater
+artifacts like a release, run with `--config src-tauri/tauri.release.conf.json` and the two
+`TAURI_SIGNING_PRIVATE_KEY*` variables set (the key's contents, not its path).
 
 ## Project structure
 
@@ -104,8 +199,9 @@ src/                    React frontend
 src-tauri/              Rust backend
 ├── capabilities/       Tauri permission capabilities (least privilege)
 ├── icons/              generated project-owned icons (scripts/generate-icon.mjs)
-├── migrations/         SQLite migrations
-└── src/                lib.rs, tray.rs, positioning.rs, shortcuts.rs, ai.rs, commands.rs
+├── migrations/         SQLite migrations (embedded and run by src/db/mod.rs)
+└── src/                lib.rs, tray.rs, positioning.rs, shortcuts.rs, ai.rs, commands.rs,
+                        db/ (pet, chat, characters, data import/export, stat rules)
 ```
 
 ## AI configuration
@@ -115,8 +211,9 @@ src-tauri/              Rust backend
 3. Optionally change the model (default: `gpt-5-mini`) and the pet personality.
 4. Click **Test connection**.
 
-**Privacy / key handling:** the key is stored in the Windows Credential Manager via the Rust
-`keyring` crate. It is never written to preferences, SQLite, logs or the frontend. All OpenAI
+**Privacy / key handling:** the key is stored in the OS keystore via the Rust `keyring` crate:
+the Windows Credential Manager, or on Linux the Secret Service (GNOME Keyring, KWallet or
+KeePassXC must be running). It is never written to preferences, SQLite, logs or the frontend. All OpenAI
 requests are sent from the Rust side using the Responses API. Using your own key may incur
 costs billed by OpenAI. Without a key, CacheWraith answers with honest local fallback phrases —
 it never fakes an AI response.
@@ -125,6 +222,16 @@ it never fakes an AI response.
 
 `%APPDATA%\com.cachewraith.desktoppet\cachewraith.db` (shown precisely in Settings → Data).
 Preferences live next to it in `preferences.json`.
+
+The database is owned by the Rust backend (`src-tauri/src/db`). The webview has no SQL
+permission: it calls typed commands such as `pet_stats_save` or `data_import`, and Rust
+validates and clamps every value and runs multi-step writes (import, reset, pet selection) in
+a single transaction. Import/export validation lives there too, with unit tests
+(`cargo test` in `src-tauri/`).
+
+To change the schema, add a new file under `src-tauri/migrations/` and register it in
+`migrations()` in `src-tauri/src/db/mod.rs`. Never edit a migration that has shipped: sqlx
+checksums each one, and an edited file stops existing databases from opening.
 
 ## Creating Custom Pets
 
@@ -176,9 +283,9 @@ The required animations are `idle`, `walk`, `sleep`, `happy`, `sad`, `hungry`, `
 `celebrate`. Missing files safely fall back to idle and then CacheWraith, but a complete custom pet
 should provide all nine. Optional visual effects and dialogue are documented by the matching
 built-in manifests. Test a new pet with `npm run typecheck`, `npm run build`, and by selecting it
-from Pet Library. Built-in additions also need a migration seed row in
-`src-tauri/migrations/0002_pet_characters.sql` (or a newer migration) so unlock/favorite state is
-persisted.
+from Pet Library. Built-in additions also need a seed row in `pet_characters`, added through a **new** migration
+(see "Database location" above; never edit `0002_pet_characters.sql`) so unlock/favorite state is
+persisted and the pet can be selected.
 
 Only add artwork you own or are licensed to distribute. Imported packs must contain data and PNG
 assets only: reject executable code, remote URLs, misleading copyrighted characters, and malformed
@@ -186,9 +293,56 @@ or oversized sprite files.
 
 ## Autostart
 
-Settings → General → “Start CacheWraith when I sign in to Windows” uses the official Tauri
-autostart plugin (registry Run key, current user). The checkbox always reflects the real OS
-state; failures are reported instead of silently claimed.
+Settings → General → “Start with Windows” / “Start on login” uses the official Tauri autostart
+plugin: a registry Run key (current user) on Windows, `~/.config/autostart/CacheWraith.desktop`
+on Linux. The switch always reflects the real OS state; failures are reported instead of
+silently claimed. Compositors that don't run XDG autostart entries (some Hyprland setups) need
+`exec-once = cachewraith` / `hl.exec_cmd("cachewraith")` instead.
+
+## Linux and Wayland
+
+CacheWraith runs on X11 and Wayland. Wayland deliberately stops apps from placing their own
+windows, staying on top, and reading global keys, which is exactly what a desktop pet needs. So
+on a Wayland session with XWayland (the default on GNOME, KDE, Hyprland/Omarchy, Sway) the app
+runs through **XWayland**, where it can position itself and keep above other windows. Set
+`CACHEWRAITH_WAYLAND=1` to force native Wayland instead; the compositor then decides where the
+pet goes.
+
+**Command line.** A second launch talks to the running pet instead of starting another one:
+
+```bash
+cachewraith --toggle     # show/hide (bind this to a key on Wayland)
+cachewraith --show | --hide | --settings | --reset-position | --version | --help
+```
+
+**Hotkey on Wayland.** `Ctrl+Shift+Space` only reaches the app while an XWayland window has
+focus. Bind the CLI in your compositor instead:
+
+- **Hyprland / Omarchy:** add a bind such as
+  `hl.bind("CTRL + SHIFT + SPACE", hl.dsp.exec_cmd("cachewraith --toggle"))`. Snippets are in
+  [`packaging/linux/hyprland/`](packaging/linux/hyprland/) (`cachewraith.lua` for Lua configs,
+  checked with `Hyprland --verify-config`; `cachewraith.conf` for older `hyprland.conf`
+  setups), installed by the Arch package to `/usr/share/cachewraith/hyprland/`.
+- **GNOME:** Settings → Keyboard → Custom Shortcuts → command `cachewraith --toggle`.
+- **KDE Plasma:** System Settings → Shortcuts → Add New → Command → `cachewraith --toggle`.
+
+**Hyprland borders.** Hyprland draws a border, shadow and rounding around every window,
+which shows up as an outline around the pet when you hover it. CacheWraith removes these from
+its own pet windows automatically (and pins them to all workspaces): at start-up it adds a
+window rule with `hyprctl eval`, and it restyles its windows after every config reload.
+Nothing is written to your config. Opt out with `CACHEWRAITH_HYPRLAND_RULES=0`.
+
+**Dragging.** On X11 and XWayland the app moves the window itself, following the pointer
+until you release the button, so you can drop the pet anywhere on any monitor regardless of
+how your window manager handles drag requests. `cachewraith --reset-position` brings it back if
+it ever ends up off-screen.
+
+**Tray.** Needs `libayatana-appindicator` and a tray host: GNOME requires the AppIndicator
+extension (preinstalled on Ubuntu); on Hyprland, Waybar's `tray` module. Without a tray the app
+opens Settings on start so you are never left without controls.
+
+**Typing reaction.** The pet types along by reading the X11 keymap, so it reacts to typing in
+X11/XWayland apps only; native Wayland windows don't expose key state to other apps.
 
 ## Keyboard shortcuts
 
@@ -205,17 +359,27 @@ state; failures are reported instead of silently claimed.
   Reset Pet Position if it ended up off-screen.
 - **Shortcut not working** — another app may own `Ctrl+Shift+Space`; Settings → General shows
   the registration status.
-- **Blank window** — make sure the WebView2 Runtime is installed.
+- **Blank window** — Windows: make sure the WebView2 Runtime is installed. Linux (often
+  NVIDIA): start with `WEBKIT_DISABLE_DMABUF_RENDERER=1 cachewraith`.
+- **No sound on Linux** — install the GStreamer base and good plugins
+  (`gst-plugins-good` / `gstreamer1.0-plugins-good` / `gstreamer1-plugins-good`).
+- **"Could not … the system keyring" on Linux** — start a Secret Service provider such as
+  GNOME Keyring, KWallet or KeePassXC.
+- **Pet has a border or tiles on Hyprland** — the automatic rule needs `hyprctl` and a Lua
+  config (Hyprland 0.53+); on older versions add `packaging/linux/hyprland/cachewraith.conf`.
 - **AI errors** — Settings → AI → Test connection distinguishes invalid keys, rate limits and
   network problems.
-- **Build fails with linker errors** — install the Microsoft C++ Build Tools workload.
+- **Build fails with linker errors** — Windows: install the Microsoft C++ Build Tools workload.
+  Linux: install the development packages listed under prerequisites.
 
 ## Known limitations
 
 - Within its 280×320 window rectangle the transparent area still captures mouse events
-  (Tauri/WebView2 has no per-pixel hit testing).
+  (Tauri/WebView2/WebKitGTK have no per-pixel hit testing).
 - A pending AI request cannot be aborted mid-flight; a newer message simply supersedes it.
-- The global shortcut is fixed to `Ctrl+Shift+Space` in this MVP.
+- The global shortcut is fixed to `Ctrl+Shift+Space` in this MVP; on Wayland use a compositor
+  keybind for `cachewraith --toggle` instead.
+- macOS is not built or tested.
 - Import/export uses copy/paste JSON instead of file dialogs (keeps filesystem permissions at
   zero).
 

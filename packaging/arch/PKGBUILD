@@ -1,0 +1,81 @@
+# Arch Linux / Omarchy package built from the latest source.
+#
+#   cd packaging/arch && makepkg -si
+#
+# Installs /usr/bin/cachewraith, a desktop entry and icons. Hyprland users:
+# see /usr/share/cachewraith/hyprland/ for window rules and a toggle bind.
+
+pkgname=cachewraith-git
+_pkgname=cachewraith
+pkgver=0.3.0.r0.g0000000
+pkgrel=1
+pkgdesc='A friendly animated pixel-art desktop ghost pet'
+arch=('x86_64' 'aarch64')
+url='https://github.com/cachewraith/cachewraith-desktop-pet'
+license=('MIT')
+depends=(
+  'webkit2gtk-4.1'
+  'gtk3'
+  'libayatana-appindicator' # tray icon
+  'dbus'                    # keyring (Secret Service) and single-instance
+  'gst-plugins-base'        # sound effects
+  'gst-plugins-good'
+  'hicolor-icon-theme'
+)
+makedepends=('git' 'cargo' 'nodejs' 'npm')
+optdepends=(
+  'gnome-keyring: store the optional OpenAI API key'
+  'kwallet: store the optional OpenAI API key (KDE)'
+  'keepassxc: store the optional OpenAI API key (Secret Service enabled)'
+)
+provides=("$_pkgname")
+conflicts=("$_pkgname")
+options=('!lto' '!debug')
+source=("$_pkgname::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$_pkgname"
+  git describe --long --tags --abbrev=7 | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g'
+}
+
+prepare() {
+  cd "$_pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  npm ci --no-audit --no-fund
+  cargo fetch --locked --manifest-path src-tauri/Cargo.toml \
+    --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$_pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  # Frontend build + release binary only; makepkg does the packaging.
+  npm run tauri -- build --no-bundle
+}
+
+check() {
+  cd "$_pkgname"
+  npm test
+  cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+  src-tauri/target/release/cachewraith --version
+}
+
+package() {
+  cd "$_pkgname"
+  install -Dm755 src-tauri/target/release/cachewraith "$pkgdir/usr/bin/cachewraith"
+
+  sed -e 's/{{exec}}/cachewraith/g' -e 's/{{icon}}/cachewraith/g' -e 's/{{name}}/CacheWraith/g' \
+    packaging/linux/cachewraith.desktop |
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/cachewraith.desktop"
+
+  install -Dm644 src-tauri/icons/32x32.png \
+    "$pkgdir/usr/share/icons/hicolor/32x32/apps/cachewraith.png"
+  install -Dm644 src-tauri/icons/128x128.png \
+    "$pkgdir/usr/share/icons/hicolor/128x128/apps/cachewraith.png"
+  install -Dm644 src-tauri/icons/128x128@2x.png \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/cachewraith.png"
+
+  install -Dm644 -t "$pkgdir/usr/share/cachewraith/hyprland" packaging/linux/hyprland/*
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

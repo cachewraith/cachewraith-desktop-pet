@@ -86,10 +86,18 @@ describe('petMachine', () => {
   });
 
   it('typing interrupts walking but not sleeping', () => {
-    const walker = actorAt([{ type: 'READY' }, { type: 'START_WALKING' }, { type: 'TYPING_START' }]);
+    const walker = actorAt([
+      { type: 'READY' },
+      { type: 'START_WALKING' },
+      { type: 'TYPING_START' },
+    ]);
     expect(walker.getSnapshot().value).toBe('typing');
 
-    const sleeper = actorAt([{ type: 'READY' }, { type: 'BECOME_SLEEPY' }, { type: 'TYPING_START' }]);
+    const sleeper = actorAt([
+      { type: 'READY' },
+      { type: 'BECOME_SLEEPY' },
+      { type: 'TYPING_START' },
+    ]);
     expect(sleeper.getSnapshot().value).toBe('sleeping');
   });
 

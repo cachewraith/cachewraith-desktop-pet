@@ -36,6 +36,8 @@ export interface Preferences {
   firstRunDone: boolean;
   notificationsEnabled: boolean;
   petSize: PetSizeName;
+  /** Look for a new release on GitHub when Settings opens. */
+  autoCheckUpdates: boolean;
 }
 
 export const DEFAULT_AI_MODEL = 'gpt-5-mini';
@@ -64,6 +66,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   firstRunDone: false,
   notificationsEnabled: true,
   petSize: 'medium',
+  autoCheckUpdates: true,
 };
 
 const STORE_FILE = 'preferences.json';

@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 import type { ChatMessageRecord } from '../../features/chat/chat.repository';
+import { PixelIcon } from '../ui/PixelIcon';
 
 interface ChatPanelProps {
   petName: string;
@@ -62,25 +63,28 @@ export function ChatPanel({
   return (
     <section className="chat-panel" aria-label={`Chat with ${petName}`}>
       <header className="chat-header">
-        <span className="chat-title">💬 {petName}</span>
+        <span className="chat-title">
+          <PixelIcon name="chat" size={18} />
+          {petName}
+        </span>
         <div className="chat-header-actions">
           <button
             type="button"
-            className="icon-button"
+            className="ghost-button icon-only"
             onClick={onClear}
             title="Clear conversation"
             aria-label="Clear conversation"
           >
-            🧹
+            <PixelIcon name="trash" size={18} />
           </button>
           <button
             type="button"
-            className="icon-button"
+            className="ghost-button icon-only"
             onClick={onClose}
             title="Close chat (Esc)"
             aria-label="Close chat"
           >
-            ✕
+            <PixelIcon name="close" size={18} />
           </button>
         </div>
       </header>
@@ -101,7 +105,15 @@ export function ChatPanel({
             {message.content}
           </div>
         ))}
-        {sending && <div className="chat-msg chat-msg-pet chat-msg-thinking">…thinking</div>}
+        {sending && (
+          <div className="chat-msg chat-msg-pet chat-msg-thinking" aria-label="Thinking">
+            <span className="dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+          </div>
+        )}
       </div>
 
       {error && (
@@ -117,20 +129,23 @@ export function ChatPanel({
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Message… (Enter sends, Shift+Enter = new line)"
+          placeholder="Say something…"
           rows={2}
           aria-label="Chat message"
         />
         <button
           type="button"
-          className="chat-send"
+          className="primary icon-only chat-send"
           onClick={submit}
           disabled={sending || !draft.trim()}
           aria-label="Send message"
         >
-          ➤
+          <PixelIcon name="send" size={18} />
         </button>
       </div>
+      <p className="chat-keys" aria-hidden="true">
+        <kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>Esc</kbd> close
+      </p>
     </section>
   );
 }

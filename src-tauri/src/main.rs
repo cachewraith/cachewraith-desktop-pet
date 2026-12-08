@@ -2,5 +2,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    cachewraith_lib::prepare_environment();
     cachewraith_lib::run()
 }

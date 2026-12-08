@@ -14,6 +14,9 @@ import {
   getPreference,
   setPreference,
 } from '../../services/storage/preferences';
+import { usePlatformInfo } from '../../services/platform/platform';
+import { PixelIcon } from '../ui/PixelIcon';
+import { LogLine, Panel, Row, SectionHeader, Switch } from './SettingsUi';
 
 export function AiSection() {
   const [aiEnabled, setAiEnabled] = useState(false);
@@ -25,6 +28,7 @@ export function AiSection() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const platform = usePlatformInfo();
 
   useEffect(() => {
     void (async () => {
@@ -47,7 +51,7 @@ export function AiSection() {
       await setApiKey(keyDraft);
       setKeyDraft('');
       setKeyPresent(true);
-      setMessage('API key saved to the Windows Credential Manager.');
+      setMessage(`API key saved to the ${platform.keystore}.`);
     } catch (error) {
       setMessage(error instanceof AiServiceError ? error.message : 'Could not save the key.');
     } finally {
@@ -88,10 +92,10 @@ export function AiSection() {
     setMessage(null);
     try {
       await testConnection(model.trim() || DEFAULT_AI_MODEL);
-      setMessage('✅ Connection works! CacheWraith can reach OpenAI.');
+      setMessage('Connection works! CacheWraith can reach OpenAI.');
     } catch (error) {
       setMessage(
-        error instanceof AiServiceError ? `❌ ${error.message}` : '❌ The connection test failed.'
+        error instanceof AiServiceError ? `Error: ${error.message}` : 'The connection test failed.'
       );
     } finally {
       setBusy(false);
@@ -110,103 +114,155 @@ export function AiSection() {
 
   return (
     <section aria-labelledby="ai-heading">
-      <h2 id="ai-heading">AI</h2>
-      <p className="setting-hint">
-        AI chat is optional. Using your own OpenAI API key may incur costs billed by OpenAI. The key
-        is stored in the Windows Credential Manager, never in files or the database, and requests go
-        directly from this app to OpenAI.
-      </p>
+      <SectionHeader
+        id="ai-heading"
+        path="ai"
+        title="AI"
+        intro="Optional. Without a key your pet still chats using friendly offline replies."
+      />
 
-      <label className="setting-row">
-        <input
-          type="checkbox"
-          checked={aiEnabled}
-          onChange={(e) => void toggleAi(e.target.checked)}
-        />
-        <span>Enable AI-powered replies</span>
-      </label>
+      <div className="notice">
+        <PixelIcon name="info" size={18} />
+        <p>
+          Uses your own OpenAI API key, which OpenAI may bill you for. The key is stored in the{' '}
+          {platform.keystore}, never in files or the database, and requests go straight from this
+          app to OpenAI.
+        </p>
+      </div>
 
-      <div className="setting-row">
-        <span>API key {keyPresent ? '· ✅ saved' : '· not set'}</span>
-        <input
-          type={showKey ? 'text' : 'password'}
-          value={keyDraft}
-          onChange={(e) => setKeyDraft(e.target.value)}
-          placeholder={keyPresent ? 'Enter a new key to replace it' : 'sk-…'}
-          autoComplete="off"
-          aria-label="OpenAI API key"
-        />
-        <button
-          type="button"
-          onClick={() => setShowKey((v) => !v)}
-          aria-label={showKey ? 'Hide API key' : 'Show API key'}
-          title={showKey ? 'Hide API key' : 'Show API key'}
+      <Panel title="Connection" icon="key">
+        <Row label="AI-powered replies" htmlFor="ai-enabled">
+          <Switch id="ai-enabled" checked={aiEnabled} onChange={(v) => void toggleAi(v)} />
+        </Row>
+        <Row
+          label="API key"
+          htmlFor="ai-key"
+          stack
+          hint={
+            <span className={keyPresent ? 'status-chip status-ok' : 'status-chip'}>
+              <PixelIcon name={keyPresent ? 'check' : 'lock'} size={18} />
+              {keyPresent ? 'Key saved' : 'No key yet'}
+            </span>
+          }
         >
-          {showKey ? '🙈' : '👁'}
-        </button>
-        <button type="button" onClick={() => void saveKey()} disabled={busy || !keyDraft.trim()}>
-          Save key
-        </button>
-        {keyPresent && (
-          <button type="button" onClick={() => void removeKey()} disabled={busy}>
-            Remove
-          </button>
-        )}
-      </div>
-
-      <label className="setting-row">
-        <span>Model</span>
-        <input
-          type="text"
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
-          aria-label="OpenAI model name"
-        />
-        <button type="button" onClick={() => void saveModel()}>
-          Save
-        </button>
-      </label>
-
-      <label className="setting-column">
-        <span>Pet personality (system prompt)</span>
-        <textarea
-          value={personality}
-          rows={6}
-          onChange={(e) => setPersonality(e.target.value)}
-          aria-label="Pet personality"
-        />
-        <div className="setting-actions">
-          <button type="button" onClick={() => void savePersonality()}>
-            Save personality
-          </button>
-          <button type="button" onClick={() => setPersonality(DEFAULT_PERSONALITY)}>
-            Restore default
-          </button>
-        </div>
-      </label>
-
-      <div className="setting-row setting-actions">
-        <button type="button" onClick={() => void runTest()} disabled={busy || !keyPresent}>
-          {busy ? 'Working…' : 'Test connection'}
-        </button>
-        {!confirmClear ? (
-          <button type="button" className="danger" onClick={() => setConfirmClear(true)}>
-            Clear chat history…
-          </button>
-        ) : (
-          <span className="confirm-row">
-            Delete all conversations?
-            <button type="button" className="danger" onClick={() => void doClearHistory()}>
-              Yes
+          <div className="inline-field">
+            <input
+              id="ai-key"
+              type={showKey ? 'text' : 'password'}
+              value={keyDraft}
+              onChange={(e) => setKeyDraft(e.target.value)}
+              placeholder={keyPresent ? 'Enter a new key to replace it' : 'sk-…'}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              className="icon-only"
+              onClick={() => setShowKey((v) => !v)}
+              aria-label={showKey ? 'Hide API key' : 'Show API key'}
+              aria-pressed={showKey}
+              title={showKey ? 'Hide API key' : 'Show API key'}
+            >
+              <PixelIcon name={showKey ? 'eyeClosed' : 'eye'} size={18} />
             </button>
-            <button type="button" onClick={() => setConfirmClear(false)}>
-              No
+            <button
+              type="button"
+              className="primary"
+              onClick={() => void saveKey()}
+              disabled={busy || !keyDraft.trim()}
+            >
+              Save key
             </button>
-          </span>
-        )}
-      </div>
+            {keyPresent && (
+              <button
+                type="button"
+                className="danger"
+                onClick={() => void removeKey()}
+                disabled={busy}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        </Row>
+        <Row label="Model" htmlFor="ai-model" hint={`Default: ${DEFAULT_AI_MODEL}`}>
+          <div className="inline-field">
+            <input
+              id="ai-model"
+              type="text"
+              value={model}
+              spellCheck={false}
+              onChange={(e) => setModel(e.target.value)}
+            />
+            <button type="button" onClick={() => void saveModel()}>
+              Save
+            </button>
+          </div>
+        </Row>
+        <Row label="Test" hint="Sends one tiny request with your key.">
+          <button type="button" onClick={() => void runTest()} disabled={busy || !keyPresent}>
+            <PixelIcon name="send" size={18} />
+            {busy ? 'Working…' : 'Test connection'}
+          </button>
+        </Row>
+      </Panel>
 
-      {message && <p className="setting-message">{message}</p>}
+      <Panel title="Personality" icon="ghost">
+        <Row
+          label="System prompt"
+          htmlFor="ai-personality"
+          hint="How your pet talks. The pet's own character is added on top."
+          stack
+        >
+          <textarea
+            id="ai-personality"
+            className="mono-area"
+            value={personality}
+            rows={6}
+            onChange={(e) => setPersonality(e.target.value)}
+          />
+          <div className="row-actions">
+            <button type="button" onClick={() => void savePersonality()}>
+              Save personality
+            </button>
+            <button
+              type="button"
+              className="ghost-button"
+              onClick={() => setPersonality(DEFAULT_PERSONALITY)}
+            >
+              <PixelIcon name="refresh" size={18} />
+              Restore default
+            </button>
+          </div>
+        </Row>
+      </Panel>
+
+      <Panel title="History" icon="chat" tone="danger">
+        <Row label="Chat history" hint="Deletes every saved conversation.">
+          {!confirmClear ? (
+            <button type="button" className="danger" onClick={() => setConfirmClear(true)}>
+              <PixelIcon name="trash" size={18} />
+              Clear…
+            </button>
+          ) : (
+            <span
+              className="confirm-row"
+              role="alertdialog"
+              aria-label="Confirm clearing chat history"
+            >
+              Delete all conversations?
+              <button type="button" className="danger-solid" onClick={() => void doClearHistory()}>
+                Yes, delete
+              </button>
+              <button type="button" onClick={() => setConfirmClear(false)}>
+                Cancel
+              </button>
+            </span>
+          )}
+        </Row>
+      </Panel>
+
+      <LogLine message={message} tone={message?.startsWith('Error') ? 'error' : undefined} />
     </section>
   );
 }

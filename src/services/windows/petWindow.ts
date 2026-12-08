@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { LogicalSize, PhysicalPosition } from '@tauri-apps/api/dpi';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
+import { canPersistWindowPositions } from '../platform/platform';
 import { getPreference, setPreference } from '../storage/preferences';
 import { logger } from '../../utils/logger';
 
@@ -37,6 +38,7 @@ export async function restorePositionAndShow(): Promise<void> {
 
 export async function savePosition(pos: WindowPos): Promise<void> {
   try {
+    if (!(await canPersistWindowPositions())) return;
     await setPreference('windowX', pos.x);
     await setPreference('windowY', pos.y);
   } catch (error) {
@@ -53,9 +55,13 @@ export async function saveCurrentPosition(): Promise<void> {
   }
 }
 
-/** Begin a native window drag (call from a pointerdown handler). */
+/**
+ * Begin dragging this window while the mouse button is held. Rust picks
+ * the method: compositor drag on Windows / native Wayland, app-driven
+ * pointer following on X11 / XWayland (works on every window manager).
+ */
 export async function startDragging(): Promise<void> {
-  await getCurrentWindow().startDragging();
+  await invoke('start_window_drag');
 }
 
 export async function resetPosition(): Promise<WindowPos | null> {

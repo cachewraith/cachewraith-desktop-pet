@@ -1,20 +1,19 @@
 import { useEffect, useState } from 'react';
-import { appDataDir } from '@tauri-apps/api/path';
 import { emit } from '@tauri-apps/api/event';
 
+import { clearActivities } from '../../features/pet/pet.repository';
 import {
-  clearActivities,
-  loadPetProfile,
-  savePetName,
-  savePetStats,
-} from '../../features/pet/pet.repository';
-import { moodForStats, normalizeStats } from '../../features/pet/pet.stats';
-import { clearAllChatHistory } from '../../features/chat/chat.repository';
-import { buildExport, parseImport } from '../../features/settings/importExport';
-import { resetPetProgress } from '../../features/pet/pet.repository';
+  databaseLocation,
+  exportPetData,
+  importPetData,
+  wipeAllData,
+} from '../../services/database/data';
 import { notify } from '../../services/notifications/notifications';
 import { AppEvents } from '../../types/events';
+import { errorMessage } from '../../utils/errors';
 import { logger } from '../../utils/logger';
+import { PixelIcon } from '../ui/PixelIcon';
+import { LogLine, Panel, Row, SectionHeader } from './SettingsUi';
 
 export function DataSection() {
   const [dbLocation, setDbLocation] = useState('…');
@@ -24,19 +23,15 @@ export function DataSection() {
   const [confirmWipe, setConfirmWipe] = useState(false);
 
   useEffect(() => {
-    void appDataDir()
-      .then((dir) =>
-        setDbLocation(`${dir}${dir.endsWith('\\') || dir.endsWith('/') ? '' : '\\'}cachewraith.db`)
-      )
-      .catch(() => setDbLocation('(could not determine the app data directory)'));
+    void databaseLocation()
+      .then(setDbLocation)
+      .catch(() => setDbLocation('(could not determine the database location)'));
   }, []);
 
   const doExport = async () => {
     setMessage(null);
     try {
-      const profile = await loadPetProfile();
-      const data = buildExport(profile);
-      const json = JSON.stringify(data, null, 2);
+      const json = await exportPetData();
       setExportText(json);
       try {
         await navigator.clipboard.writeText(json);
@@ -52,24 +47,14 @@ export function DataSection() {
 
   const doImport = async () => {
     setMessage(null);
-    const result = parseImport(importText);
-    if (!result.ok) {
-      setMessage(`Import rejected: ${result.error}`);
-      return;
-    }
     try {
-      const pet = result.data.pet;
-      await savePetName(pet.name);
-      await savePetStats(
-        normalizeStats({ ...pet, level: result.level }),
-        moodForStats(normalizeStats({ ...pet, level: result.level }))
-      );
+      const summary = await importPetData(importText);
       await emit(AppEvents.petProfileChanged, null);
       setImportText('');
-      setMessage(`Imported "${pet.name}" (level ${result.level}).`);
+      setMessage(`Imported "${summary.name}" (level ${summary.level}).`);
     } catch (error) {
-      logger.error('settings', 'import failed', error);
-      setMessage('The data was valid but could not be written to the database.');
+      logger.warn('settings', 'import rejected', error);
+      setMessage(`Import rejected: ${errorMessage(error, 'the data could not be imported.')}`);
     }
   };
 
@@ -85,9 +70,7 @@ export function DataSection() {
   const doWipe = async () => {
     setConfirmWipe(false);
     try {
-      await clearAllChatHistory();
-      await clearActivities();
-      await resetPetProgress();
+      await wipeAllData();
       await emit(AppEvents.petProfileChanged, null);
       setMessage('All local data was reset.');
     } catch (error) {
@@ -97,75 +80,104 @@ export function DataSection() {
   };
 
   const testNotification = async () => {
-    const sent = await notify('test', 'CacheWraith', 'Notifications are working! 👻');
+    const sent = await notify('test', 'CacheWraith', 'Notifications are working! Boo.');
     setMessage(sent ? 'Test notification sent.' : 'Notification not sent (permission or setting).');
   };
 
   return (
     <section aria-labelledby="data-heading">
-      <h2 id="data-heading">Data</h2>
-
-      <p className="setting-hint">
-        Database location: <code>{dbLocation}</code>
-      </p>
-
-      <h3>Export</h3>
-      <div className="setting-actions">
-        <button type="button" onClick={() => void doExport()}>
-          Export pet data to JSON
-        </button>
-        <button type="button" onClick={() => void testNotification()}>
-          Send test notification
-        </button>
-      </div>
-      {exportText && (
-        <textarea
-          className="data-textarea"
-          readOnly
-          value={exportText}
-          rows={8}
-          aria-label="Exported pet data"
-        />
-      )}
-
-      <h3>Import</h3>
-      <textarea
-        className="data-textarea"
-        value={importText}
-        onChange={(e) => setImportText(e.target.value)}
-        rows={8}
-        placeholder="Paste a CacheWraith JSON export here"
-        aria-label="Pet data to import"
+      <SectionHeader
+        id="data-heading"
+        path="data"
+        title="Data"
+        intro="Everything lives on this computer. Back it up, move it, or wipe it."
       />
-      <div className="setting-actions">
-        <button type="button" onClick={() => void doImport()} disabled={!importText.trim()}>
-          Validate and import
-        </button>
+
+      <div className="notice">
+        <PixelIcon name="floppy" size={18} />
+        <p>
+          Database: <code className="path-code">{dbLocation}</code>
+        </p>
       </div>
 
-      <h3>Maintenance</h3>
-      <div className="setting-actions">
-        <button type="button" onClick={() => void doClearActivities()}>
-          Clear activity history
-        </button>
-        {!confirmWipe ? (
-          <button type="button" className="danger" onClick={() => setConfirmWipe(true)}>
-            Reset all local data…
-          </button>
-        ) : (
-          <span className="confirm-row">
-            Delete chats, activities and pet progress?
-            <button type="button" className="danger" onClick={() => void doWipe()}>
-              Yes, reset everything
+      <Panel title="Export" icon="upload">
+        <Row label="Pet backup" hint="Copies a JSON snapshot of your pet to the clipboard.">
+          <div className="row-actions">
+            <button type="button" className="primary" onClick={() => void doExport()}>
+              <PixelIcon name="upload" size={18} />
+              Export JSON
             </button>
-            <button type="button" onClick={() => setConfirmWipe(false)}>
-              Cancel
+            <button type="button" className="ghost-button" onClick={() => void testNotification()}>
+              <PixelIcon name="bell" size={18} />
+              Test notification
             </button>
-          </span>
+          </div>
+        </Row>
+        {exportText && (
+          <textarea
+            className="data-textarea mono-area"
+            readOnly
+            value={exportText}
+            rows={8}
+            aria-label="Exported pet data"
+          />
         )}
-      </div>
+      </Panel>
 
-      {message && <p className="setting-message">{message}</p>}
+      <Panel title="Import" icon="download">
+        <Row
+          label="Restore a backup"
+          htmlFor="data-import"
+          hint="Paste a CacheWraith export. It is validated before anything is written."
+          stack
+        >
+          <textarea
+            id="data-import"
+            className="data-textarea mono-area"
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+            rows={7}
+            placeholder={'{ "format": "cachewraith-export", … }'}
+            spellCheck={false}
+          />
+          <div className="row-actions">
+            <button type="button" onClick={() => void doImport()} disabled={!importText.trim()}>
+              <PixelIcon name="download" size={18} />
+              Validate &amp; import
+            </button>
+          </div>
+        </Row>
+      </Panel>
+
+      <Panel title="Maintenance" icon="trash" tone="danger">
+        <Row label="Activity history" hint="Forget the log of feeds, pets and naps.">
+          <button type="button" onClick={() => void doClearActivities()}>
+            Clear history
+          </button>
+        </Row>
+        <Row label="Reset everything" hint="Chats, activities and pet progress.">
+          {!confirmWipe ? (
+            <button type="button" className="danger" onClick={() => setConfirmWipe(true)}>
+              Reset all…
+            </button>
+          ) : (
+            <span className="confirm-row" role="alertdialog" aria-label="Confirm full reset">
+              Delete all local data?
+              <button type="button" className="danger-solid" onClick={() => void doWipe()}>
+                Yes, reset
+              </button>
+              <button type="button" onClick={() => setConfirmWipe(false)}>
+                Cancel
+              </button>
+            </span>
+          )}
+        </Row>
+      </Panel>
+
+      <LogLine
+        message={message}
+        tone={message && /rejected|Could not|not sent/.test(message) ? 'error' : undefined}
+      />
     </section>
   );
 }

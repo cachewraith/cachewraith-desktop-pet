@@ -9,6 +9,7 @@ import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { getManifest } from '../../features/pet-library/services/pet-asset-loader';
 import { AppEvents } from '../../types/events';
 import { logger } from '../../utils/logger';
+import { canPersistWindowPositions } from '../platform/platform';
 import { getPreference, setPreference } from '../storage/preferences';
 import { PET_WINDOW_SIZE, type WindowPos } from './petWindow';
 
@@ -62,6 +63,7 @@ export async function getCompanionPosition(petId: string): Promise<WindowPos | n
 }
 
 export async function saveCompanionPosition(petId: string, pos: WindowPos): Promise<void> {
+  if (!(await canPersistWindowPositions())) return;
   const positions = await getPreference('companionPositions');
   await setPreference('companionPositions', { ...positions, [petId]: pos });
 }
@@ -82,7 +84,9 @@ async function openCompanionWindow(petId: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const window = new WebviewWindow(label, {
       url: 'index.html',
-      title: getManifest(petId)?.name ?? 'CacheWraith companion',
+      // "CacheWraith · <pet>": one pattern for compositor rules that still
+      // excludes the "CacheWraith Settings" window.
+      title: `CacheWraith · ${getManifest(petId)?.name ?? 'companion'}`,
       width: PET_WINDOW_SIZE.width,
       height: PET_WINDOW_SIZE.height,
       transparent: true,

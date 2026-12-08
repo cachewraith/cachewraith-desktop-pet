@@ -1,6 +1,7 @@
 //! OpenAI Responses API integration.
 //!
-//! The API key lives in the Windows Credential Manager (via the `keyring`
+//! The API key lives in the OS keystore (Windows Credential Manager, macOS
+//! Keychain, or the Secret Service keyring on Linux) via the `keyring`
 //! crate) and never reaches the frontend, preferences or SQLite. All HTTP
 //! traffic happens here on the Rust side.
 
@@ -33,9 +34,23 @@ pub struct ChatMessage {
     pub content: String,
 }
 
+/// e.g. "Could not read the system keyring (Secret Service)." plus a Linux
+/// hint, since a missing keyring daemon is the usual cause there.
+fn keystore_error(action: &str) -> String {
+    let hint = if cfg!(target_os = "linux") {
+        " Make sure a keyring service (GNOME Keyring, KWallet or KeePassXC) is running."
+    } else {
+        ""
+    };
+    format!(
+        "Could not {action} the {}.{hint}",
+        crate::platform::KEYSTORE_NAME
+    )
+}
+
 fn keyring_entry() -> Result<keyring::Entry, AiError> {
     keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT)
-        .map_err(|_| AiError::new("keystore", "Could not access the Windows credential store."))
+        .map_err(|_| AiError::new("keystore", keystore_error("access")))
 }
 
 fn load_api_key() -> Result<String, AiError> {
@@ -47,7 +62,7 @@ fn load_api_key() -> Result<String, AiError> {
         )),
         Err(_) => Err(AiError::new(
             "keystore",
-            "Could not read the API key from the Windows credential store.",
+            keystore_error("read the API key from"),
         )),
     }
 }
@@ -68,10 +83,7 @@ pub fn ai_has_api_key() -> Result<bool, AiError> {
     match keyring_entry()?.get_password() {
         Ok(_) => Ok(true),
         Err(keyring::Error::NoEntry) => Ok(false),
-        Err(_) => Err(AiError::new(
-            "keystore",
-            "Could not read the Windows credential store.",
-        )),
+        Err(_) => Err(AiError::new("keystore", keystore_error("read"))),
     }
 }
 
@@ -222,4 +234,21 @@ pub async fn ai_test_connection(model: String) -> Result<String, AiError> {
         16,
     )
     .await
+}
+
+#[cfg(test)]
+mod keystore_tests {
+    /// Round-trips a throwaway secret through the real OS keystore. Needs a
+    /// running keyring (Secret Service on Linux), so it is opt-in:
+    /// `cargo test -- --ignored keystore`.
+    #[test]
+    #[ignore = "needs a real OS keystore"]
+    fn keystore_round_trip() {
+        let entry = keyring::Entry::new("com.cachewraith.desktoppet.selftest", "selftest")
+            .expect("open keystore entry");
+        entry.set_password("not-a-real-key").expect("store secret");
+        assert_eq!(entry.get_password().expect("read secret"), "not-a-real-key");
+        entry.delete_credential().expect("delete secret");
+        assert!(matches!(entry.get_password(), Err(keyring::Error::NoEntry)));
+    }
 }
